@@ -84,7 +84,7 @@ const DEFAULT_TERMS = {
     sections: [
       {
         heading: '第1条（サービスの目的）',
-        body: 'スタカフェ（STUDYCAFE MATCH）は、学習支援・指導のマッチングおよび学習環境の案内を行うサービスです。',
+        body: 'カフェスタ（Cafe De Study）は、学習支援・指導のマッチングおよび学習環境の案内を行うサービスです。',
       },
       {
         heading: '第2条（店舗利用時のマナー）',
@@ -110,7 +110,7 @@ const DEFAULT_TERMS = {
     sections: [
       {
         heading: '第1条（店舗情報の掲載）',
-        body: '登録された店舗情報は、スタカフェ上の提携店舗一覧・予約選択欄に表示されます。',
+        body: '登録された店舗情報は、カフェスタ上の提携店舗一覧・予約選択欄に表示されます。',
       },
       {
         heading: '第2条（営業・席提供）',
@@ -273,7 +273,7 @@ export default function App() {
 
       setProfile(currentProfile);
       if (showWelcome) {
-        setInfoMsg('本登録が完了し、スタカフェにログインしました！');
+        setInfoMsg('本登録が完了し、カフェスタにログインしました！');
       }
 
       await fetchDashboardData(user.id);
@@ -459,8 +459,8 @@ export default function App() {
       <div style={styles.page}>
         <div style={styles.topBrandBar}>
           <div style={styles.topBrandInner}>
-            <span style={styles.topBrandName}>STUDYCAFE MATCH</span>
-            <span style={styles.topBrandSub}>スタカフェ</span>
+            <span style={styles.topBrandName}>Cafe De Study</span>
+            <span style={styles.topBrandSub}>カフェスタ</span>
           </div>
         </div>
 
@@ -601,8 +601,8 @@ export default function App() {
     <div style={styles.page}>
       <div style={styles.topBrandBar}>
         <div style={styles.topBrandInner}>
-          <span style={styles.topBrandName}>STUDYCAFE MATCH</span>
-          <span style={styles.topBrandSub}>スタカフェ</span>
+          <span style={styles.topBrandName}>Cafe De Study</span>
+          <span style={styles.topBrandSub}>カフェスタ</span>
         </div>
       </div>
 
@@ -611,7 +611,7 @@ export default function App() {
           <div style={styles.topRow}>
             <div>
               <p style={styles.kicker}>入会金0円・公認提携カフェモデル</p>
-              <h1 style={styles.brandTitle}>スタカフェ（STUDYCAFE MATCH）</h1>
+              <h1 style={styles.brandTitle}>カフェスタ（Cafe De Study）</h1>
             </div>
             {authStep !== 'login' ? (
               <button
