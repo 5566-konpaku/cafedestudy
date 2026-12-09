@@ -1,7 +1,7 @@
 // src/App.jsx
 import React, { useEffect, useState } from 'react';
 import { supabase, isSupabaseConfigured } from './supabase';
-import { TERMS_BY_ROLE } from './terms';
+import * as termsModule from './terms';
 
 const ROLE_OPTIONS = [
   { value: 'student', label: '受講生・保護者' },
@@ -24,29 +24,38 @@ const AREA_OPTIONS = [
 
 // 暫定利用可能な大手カフェ・ファミレス一覧（将来的に提携カフェのみへ移行可能）
 const GENERAL_CAFE_OPTIONS = [
-  { group: '大手カフェチェーン', items: [
-    'スターバックス コーヒー',
-    'コメダ珈琲店',
-    'タリーズコーヒー',
-    'ドトールコーヒーショップ',
-    '星乃珈琲店',
-    'サンマルクカフェ',
-    '倉式珈琲店',
-    'むさしの森珈琲',
-  ]},
-  { group: 'ファミリーレストラン', items: [
-    'ガスト',
-    'ジョイフル',
-    'サイゼリヤ',
-    'ロイヤルホスト',
-    'デニーズ',
-    'ココス',
-    'ジョリーパスタ',
-  ]},
-  { group: 'その他', items: [
-    'その他カフェ・店舗（メッセージで相談）',
-    'オンライン指導（Zoom・Google Meet等）',
-  ]},
+  {
+    group: '大手カフェチェーン',
+    items: [
+      'スターバックス コーヒー',
+      'コメダ珈琲店',
+      'タリーズコーヒー',
+      'ドトールコーヒーショップ',
+      '星乃珈琲店',
+      'サンマルクカフェ',
+      '倉式珈琲店',
+      'むさしの森珈琲',
+    ],
+  },
+  {
+    group: 'ファミリーレストラン',
+    items: [
+      'ガスト',
+      'ジョイフル',
+      'サイゼリヤ',
+      'ロイヤルホスト',
+      'デニーズ',
+      'ココス',
+      'ジョリーパスタ',
+    ],
+  },
+  {
+    group: 'その他',
+    items: [
+      'その他カフェ・店舗（メッセージで相談）',
+      'オンライン指導（Zoom・Google Meet等）',
+    ],
+  },
 ];
 
 const SUBJECT_OPTIONS = [
@@ -69,6 +78,100 @@ const TIME_SLOT_OPTIONS = [
   '18:00〜19:00',
   '19:00〜20:00',
 ];
+
+const DEFAULT_TERMS = {
+  student: {
+    title: '受講生・保護者 利用規約',
+    sections: [
+      {
+        heading: '第1条（サービスの目的）',
+        body: 'スタカフェ（STUDYCAFE MATCH）は、学習支援・指導のマッチングおよび学習環境の案内を行うサービスです。',
+      },
+      {
+        heading: '第2条（店舗利用時のマナー）',
+        body: 'カフェ・飲食店等を利用する際は、各店舗のルールおよび注文マナーを守り、周囲のお客様に配慮して利用するものとします。',
+      },
+    ],
+  },
+  tutor: {
+    title: '指導講師 利用規約',
+    sections: [
+      {
+        heading: '第1条（指導責任）',
+        body: '指導講師は受講生の学習目的に合わせ、誠実かつ安全に指導を行うものとします。',
+      },
+      {
+        heading: '第2条（遵守事項）',
+        body: '金銭の直接授受や規約に反する勧誘行為を禁止します。',
+      },
+    ],
+  },
+  cafe: {
+    title: '提供カフェ店舗 利用規約',
+    sections: [
+      {
+        heading: '第1条（店舗情報の掲載）',
+        body: '登録された店舗情報は、スタカフェ上の提携店舗一覧・予約選択欄に表示されます。',
+      },
+      {
+        heading: '第2条（営業・席提供）',
+        body: '営業時間や混雑状況に応じた受け入れ条件に基づき、安心安全な学習スペースの提供に協力するものとします。',
+      },
+    ],
+  },
+};
+
+function resolveTerms(role) {
+  const rawMap =
+    termsModule?.TERMS_BY_ROLE ||
+    termsModule?.default?.TERMS_BY_ROLE ||
+    termsModule?.default ||
+    {};
+  const entry = rawMap?.[role];
+  const fallback = DEFAULT_TERMS[role] || DEFAULT_TERMS.student;
+
+  if (!entry) return fallback;
+  if (typeof entry === 'string') {
+    return {
+      title: fallback.title,
+      sections: [{ heading: '利用規約', body: entry }],
+    };
+  }
+
+  const rawSections = Array.isArray(entry.sections)
+    ? entry.sections
+    : Array.isArray(entry.items)
+      ? entry.items
+      : null;
+
+  if (rawSections && rawSections.length > 0) {
+    return {
+      title: entry.title || fallback.title,
+      sections: rawSections.map((s) =>
+        typeof s === 'string'
+          ? { heading: '', body: s }
+          : {
+              heading: s?.heading || s?.title || '',
+              body: s?.body || s?.content || s?.text || '',
+            }
+      ),
+    };
+  }
+
+  if (entry.body || entry.content || entry.text) {
+    return {
+      title: entry.title || fallback.title,
+      sections: [
+        {
+          heading: entry.heading || '利用規約',
+          body: entry.body || entry.content || entry.text,
+        },
+      ],
+    };
+  }
+
+  return fallback;
+}
 
 export default function App() {
   const [session, setSession] = useState(null);
@@ -95,7 +198,6 @@ export default function App() {
   // ダッシュボード用ステート
   const [cafes, setCafes] = useState([]);
   const [bookings, setBookings] = useState([]);
-  // 'partner:<uuid>' または 'general:<店舗名>'
   const [selectedVenue, setSelectedVenue] = useState('general:スターバックス コーヒー');
   const [subject, setSubject] = useState(SUBJECT_OPTIONS[0]);
   const [bookingDate, setBookingDate] = useState(() => {
@@ -193,7 +295,7 @@ export default function App() {
       .from('profiles')
       .select('id, full_name, area')
       .eq('role', 'cafe');
-    const fetchedCafes = cafeList || [];
+    const fetchedCafes = Array.isArray(cafeList) ? cafeList : [];
     setCafes(fetchedCafes);
 
     if (fetchedCafes.length > 0) {
@@ -205,7 +307,7 @@ export default function App() {
       .select('*')
       .or(`student_id.eq.${userId},tutor_id.eq.${userId},cafe_id.eq.${userId}`)
       .order('booking_date', { ascending: true });
-    setBookings(bookingList || []);
+    setBookings(Array.isArray(bookingList) ? bookingList : []);
   }
 
   function handleProceedToRegister() {
@@ -340,7 +442,7 @@ export default function App() {
     }
   }
 
-  const currentTerms = TERMS_BY_ROLE[selectedRole] || TERMS_BY_ROLE.student;
+  const currentTerms = resolveTerms(selectedRole);
   const roleLabel =
     ROLE_OPTIONS.find((r) => r.value === (profile?.role || selectedRole))?.label ||
     '受講生・保護者';
@@ -558,7 +660,7 @@ export default function App() {
               <div style={styles.termsBox}>
                 {currentTerms.sections.map((sec, idx) => (
                   <div key={idx} style={{ marginBottom: 12 }}>
-                    <strong>{sec.heading}</strong>
+                    {sec.heading && <strong>{sec.heading}</strong>}
                     <p style={styles.termsText}>{sec.body}</p>
                   </div>
                 ))}
