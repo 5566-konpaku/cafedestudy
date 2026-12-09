@@ -55,12 +55,10 @@ function resolveTerms(role) {
 }
 
 export default function App() {
-  // 認証・プロフィール状態
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
 
-  // 未ログイン画面状態 ('role_terms' | 'register' | 'login' | 'check_email')
   const [authStep, setAuthStep] = useState('role_terms');
   const [selectedRole, setSelectedRole] = useState('student');
   const [agreedTerms, setAgreedTerms] = useState(false);
@@ -75,10 +73,8 @@ export default function App() {
   const [authInfo, setAuthInfo] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
-  // 管理者パネル（各ページ内に配置する開閉スイッチ）
   const [showAdminPanel, setShowAdminPanel] = useState(false);
 
-  // マスターデータ
   const [tutors, setTutors] = useState(INITIAL_TUTORS);
   const [partnerCafes, setPartnerCafes] = useState(INITIAL_PARTNER_CAFES);
   const [coupons, setCoupons] = useState(INITIAL_COUPONS);
@@ -102,7 +98,6 @@ export default function App() {
     setTimeout(() => setToast(null), 3800);
   };
 
-  // 受講生用ステート
   const [studentSubTab, setStudentSubTab] = useState('search');
   const [selectedDateIndex, setSelectedDateIndex] = useState(0);
   const [selectedAreaId, setSelectedAreaId] = useState('chuo_kurokami');
@@ -117,18 +112,16 @@ export default function App() {
   const [studentGrade, setStudentGrade] = useState('中学2年');
   const [requestNote, setRequestNote] = useState('');
   const [confirmModalTutor, setConfirmModalTutor] = useState(null);
-  const [paymentMethod, setPaymentMethod] = useState('card'); // 'card' | 'paypay'
+  const [paymentMethod, setPaymentMethod] = useState('card');
   const [paymentProcessing, setPaymentProcessing] = useState(false);
   const [activeChatBookingId, setActiveChatBookingId] = useState('b1');
   const [chatInput, setChatInput] = useState('');
 
-  // 講師用ステート（ログインした講師本人）
   const [tutorHourlyRateInput, setTutorHourlyRateInput] = useState(2200);
   const [tutorTransport, setTutorTransport] = useState('自転車・原付');
   const [tutorAreas, setTutorAreas] = useState(['chuo_kurokami', 'chuo_shimotori']);
   const [tutorSlots, setTutorSlots] = useState(['weekday_evening', 'sat_morning', 'sat_afternoon']);
 
-  // 提携店舗用ステート（ログインした店舗本人）
   const [cafeAccepting, setCafeAccepting] = useState(true);
   const [cafeSeats, setCafeSeats] = useState(6);
   const [cafeAvgSpend, setCafeAvgSpend] = useState(1200);
@@ -176,34 +169,44 @@ export default function App() {
     setAuthError('');
     try {
       const meta = user.user_metadata || {};
+      const validRoles = ['student', 'tutor', 'cafe'];
+      const metaRole = validRoles.includes(meta.role) ? meta.role : null;
+
       const { data: existingProfile } = await supabase
         .from('profiles')
         .select('*')
         .eq('id', user.id)
         .maybeSingle();
 
-      let currentProfile = existingProfile;
-      if (!currentProfile) {
-        const newProfile = {
-          id: user.id,
-          role: meta.role || 'student',
-          full_name: meta.full_name || user.email?.split('@')[0] || '利用者',
-          furigana: meta.furigana || '',
-          area: meta.area || REGISTER_AREA_OPTIONS[0],
-          email: user.email || '',
-          terms_agreed_at: meta.terms_agreed_at || new Date().toISOString(),
-        };
-        const { data: inserted, error: insertErr } = await supabase
-          .from('profiles')
-          .upsert(newProfile)
-          .select()
-          .single();
-        currentProfile = insertErr ? newProfile : inserted;
-      }
+      const resolvedRole =
+        (existingProfile && validRoles.includes(existingProfile.role) ? existingProfile.role : null) ||
+        metaRole ||
+        (validRoles.includes(selectedRole) ? selectedRole : 'student');
 
+      const profilePayload = {
+        id: user.id,
+        role: resolvedRole,
+        full_name:
+          existingProfile?.full_name || meta.full_name || user.email?.split('@')[0] || '利用者',
+        furigana: existingProfile?.furigana || meta.furigana || '',
+        area: existingProfile?.area || meta.area || REGISTER_AREA_OPTIONS[0],
+        email: user.email || '',
+        terms_agreed_at:
+          existingProfile?.terms_agreed_at || meta.terms_agreed_at || new Date().toISOString(),
+      };
+
+      const { data: savedProfile, error: saveErr } = await supabase
+        .from('profiles')
+        .upsert(profilePayload)
+        .select()
+        .single();
+
+      const currentProfile = saveErr ? profilePayload : { ...profilePayload, ...savedProfile, role: resolvedRole };
       setProfile(currentProfile);
+
       if (showWelcome) {
-        showToast('ログインしました！');
+        const label = ROLE_OPTIONS.find((r) => r.value === resolvedRole)?.label || '受講生・保護者';
+        showToast(`${label}としてログインしました！`);
       }
 
       const { data: dbBookings, error: bookingErr } = await supabase
@@ -277,9 +280,25 @@ export default function App() {
           },
         },
       });
-      if (error) setAuthError(error.message);
-      else if (data?.session) setAuthInfo('登録が完了し、ログインしました！');
-      else setAuthStep('check_email');
+      if (error) {
+        setAuthError(error.message);
+      } else if (data?.user) {
+        await supabase.from('profiles').upsert({
+          id: data.user.id,
+          role: selectedRole,
+          full_name: fullName.trim(),
+          furigana: furigana.trim(),
+          area: regArea,
+          email: email.trim(),
+          terms_agreed_at: new Date().toISOString(),
+        });
+
+        if (data?.session) {
+          setAuthInfo('登録が完了し、ログインしました！');
+        } else {
+          setAuthStep('check_email');
+        }
+      }
     } catch (err) {
       setAuthError(err?.message || '通信エラーが発生しました。');
     } finally {
@@ -315,7 +334,6 @@ export default function App() {
     setAuthStep('login');
   }
 
-  // 受講生用ロジック
   const areaPartnerCafes = useMemo(
     () => partnerCafes.filter((c) => c.areaId === selectedAreaId),
     [partnerCafes, selectedAreaId]
@@ -396,8 +414,6 @@ export default function App() {
   const handleSubmitBookingWithPayment = async () => {
     if (!confirmModalTutor) return;
     setPaymentProcessing(true);
-
-    // 決済処理シミュレーション
     await new Promise((resolve) => setTimeout(resolve, 600));
 
     const isPartner = venueMode === 'partner' && currentPartnerCafe;
@@ -503,7 +519,6 @@ export default function App() {
     );
   };
 
-  // 講師用アクション
   const handleBookingDecision = (bookingId, decision) => {
     setBookings((prev) =>
       prev.map((b) =>
@@ -536,7 +551,6 @@ export default function App() {
     );
   };
 
-  // 提携店舗用アクション
   const handleIssueCoupon = (e) => {
     e.preventDefault();
     if (!newCouponTitle.trim()) return;
@@ -605,9 +619,6 @@ export default function App() {
     showToast('講師の本人確認ステータスを更新しました');
   };
 
-  // ==========================================
-  // 共通：各ページ下部に配置する管理者パネル
-  // ==========================================
   const renderEmbeddedAdminSection = () => (
     <section className="mt-10 pt-6 border-t border-[#D4E9E2]">
       <div className="flex items-center justify-between">
@@ -697,9 +708,6 @@ export default function App() {
     </section>
   );
 
-  // ==========================================
-  // ローディング画面
-  // ==========================================
   if (authLoading) {
     return (
       <div className="min-h-screen bg-[#F2F0EB] text-[#1E3932] flex items-center justify-center p-4">
@@ -710,9 +718,6 @@ export default function App() {
     );
   }
 
-  // ==========================================
-  // 未ログイン画面（区分選択・規約同意・新規登録・ログイン）
-  // ==========================================
   if (!session || !profile) {
     const currentTerms = resolveTerms(selectedRole);
     const roleLabel = ROLE_OPTIONS.find((r) => r.value === selectedRole)?.label || '受講生・保護者';
@@ -986,7 +991,6 @@ export default function App() {
     );
   }
 
-  // ログイン済みユーザーの確定ロール（切り替えバーは一切表示しない）
   const userRole = profile.role || 'student';
   const roleBadgeText =
     userRole === 'tutor'
@@ -1012,7 +1016,6 @@ export default function App() {
         </div>
       )}
 
-      {/* ロール専用ヘッダー（他ロール切替タブなし） */}
       <header className="sticky top-0 z-40 bg-[#1E3932] text-white shadow-md border-b border-[#006241]">
         <div className="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -1044,9 +1047,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* =====================================================================
-          A. 受講生・保護者専用ページ（受講生アカウントにはこの画面のみ表示）
-      ===================================================================== */}
       {userRole === 'student' && (
         <main className="max-w-5xl mx-auto px-4 pt-6 space-y-5">
           {flashOffer && flashOffer.active && (
@@ -1542,9 +1542,6 @@ export default function App() {
         </main>
       )}
 
-      {/* =====================================================================
-          B. 指導講師専用ページ（講師アカウントにはこの画面のみ表示＋本日の収入予想）
-      ===================================================================== */}
       {userRole === 'tutor' && (() => {
         const activeBookings = bookings.filter((b) => b.status !== 'declined');
         const confirmedBookings = bookings.filter((b) => b.status === 'approved');
@@ -1561,7 +1558,6 @@ export default function App() {
 
         return (
           <main className="max-w-5xl mx-auto px-4 pt-6 space-y-6">
-            {/* 本日の収入予想ダッシュボード */}
             <div className="bg-gradient-to-r from-[#1E3932] to-[#006241] text-white rounded-3xl p-6 shadow-md border border-[#CBA258]/50">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
@@ -1736,9 +1732,6 @@ export default function App() {
         );
       })()}
 
-      {/* =====================================================================
-          C. 提携店舗専用ページ（提携店アカウントにはこの画面のみ表示＋売上予測）
-      ===================================================================== */}
       {userRole === 'cafe' && (() => {
         const cafeActiveBookings = bookings.filter((b) => b.status !== 'declined');
         const redeemedCount = cafeActiveBookings.filter((b) => b.couponRedeemed).length;
@@ -1747,7 +1740,6 @@ export default function App() {
 
         return (
           <main className="max-w-5xl mx-auto px-4 pt-6 space-y-6">
-            {/* 提携店舗 売上予測ダッシュボード */}
             <div className="bg-gradient-to-r from-[#1E3932] to-[#006241] text-white rounded-3xl p-6 shadow-md border border-[#CBA258]/50">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
@@ -1785,7 +1777,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* 店舗設定・客単価調整バー */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="bg-white rounded-3xl p-5 border border-[#E2DFD7]">
                 <div className="flex justify-between items-center mb-2">
@@ -2013,9 +2004,6 @@ export default function App() {
         );
       })()}
 
-      {/* =====================================================================
-          受講生用：予約確認＆事前決済モーダル
-      ===================================================================== */}
       {confirmModalTutor && (
         <div className="fixed inset-0 z-50 bg-[#1E3932]/65 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
