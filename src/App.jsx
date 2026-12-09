@@ -22,6 +22,33 @@ const AREA_OPTIONS = [
   'その他（オンライン・その他エリア）',
 ];
 
+// 暫定利用可能な大手カフェ・ファミレス一覧（将来的に提携カフェのみへ移行可能）
+const GENERAL_CAFE_OPTIONS = [
+  { group: '大手カフェチェーン', items: [
+    'スターバックス コーヒー',
+    'コメダ珈琲店',
+    'タリーズコーヒー',
+    'ドトールコーヒーショップ',
+    '星乃珈琲店',
+    'サンマルクカフェ',
+    '倉式珈琲店',
+    'むさしの森珈琲',
+  ]},
+  { group: 'ファミリーレストラン', items: [
+    'ガスト',
+    'ジョイフル',
+    'サイゼリヤ',
+    'ロイヤルホスト',
+    'デニーズ',
+    'ココス',
+    'ジョリーパスタ',
+  ]},
+  { group: 'その他', items: [
+    'その他カフェ・店舗（メッセージで相談）',
+    'オンライン指導（Zoom・Google Meet等）',
+  ]},
+];
+
 const SUBJECT_OPTIONS = [
   '英語・数学',
   '国語・社会・理科',
@@ -68,7 +95,8 @@ export default function App() {
   // ダッシュボード用ステート
   const [cafes, setCafes] = useState([]);
   const [bookings, setBookings] = useState([]);
-  const [selectedCafeId, setSelectedCafeId] = useState('');
+  // 'partner:<uuid>' または 'general:<店舗名>'
+  const [selectedVenue, setSelectedVenue] = useState('general:スターバックス コーヒー');
   const [subject, setSubject] = useState(SUBJECT_OPTIONS[0]);
   const [bookingDate, setBookingDate] = useState(() => {
     const d = new Date();
@@ -165,7 +193,12 @@ export default function App() {
       .from('profiles')
       .select('id, full_name, area')
       .eq('role', 'cafe');
-    setCafes(cafeList || []);
+    const fetchedCafes = cafeList || [];
+    setCafes(fetchedCafes);
+
+    if (fetchedCafes.length > 0) {
+      setSelectedVenue(`partner:${fetchedCafes[0].id}`);
+    }
 
     const { data: bookingList } = await supabase
       .from('bookings')
@@ -270,10 +303,24 @@ export default function App() {
     setSubmitting(true);
 
     try {
+      const isPartner = selectedVenue.startsWith('partner:');
+      const partnerId = isPartner ? selectedVenue.replace('partner:', '') : null;
+      const generalName = !isPartner
+        ? selectedVenue.replace('general:', '')
+        : null;
+
+      const partnerCafe = partnerId
+        ? cafes.find((c) => c.id === partnerId)
+        : null;
+
+      const venueLabel = partnerCafe
+        ? `${partnerCafe.full_name}（提携）`
+        : generalName || '未指定';
+
       const payload = {
         student_id: session.user.id,
-        cafe_id: selectedCafeId || null,
-        subject,
+        cafe_id: partnerId,
+        subject: `${subject} ｜ 希望店舗: ${venueLabel}`,
         booking_date: bookingDate,
         time_slot: timeSlot,
         status: 'pending',
@@ -283,7 +330,7 @@ export default function App() {
       if (error) {
         setErrorMsg(`予約登録エラー: ${error.message}`);
       } else {
-        setInfoMsg('カフェ指導の予約を確定しました！');
+        setInfoMsg(`「${venueLabel}」でのカフェ指導予約を確定しました！`);
         await fetchDashboardData(session.user.id);
       }
     } catch (err) {
@@ -330,10 +377,10 @@ export default function App() {
           {errorMsg && <div style={styles.errorBox}>{errorMsg}</div>}
 
           <div style={styles.card}>
-            <h2 style={styles.sectionTitle}>提携カフェ一覧（クーポン連動）</h2>
+            <h2 style={styles.sectionTitle}>公認提携カフェ一覧（クーポン連動）</h2>
             {cafes.length === 0 ? (
               <p style={styles.muted}>
-                まだ提携カフェが登録されていません。「提供カフェ店舗」区分で登録するとここに表示されます。
+                現在、公認提携カフェは順次拡大中です（提携カフェが増えるまでは下の予約フォームからスターバックス・コメダ珈琲店・各種ファミレス等を選択できます）。
               </p>
             ) : (
               <div style={styles.list}>
@@ -351,17 +398,31 @@ export default function App() {
             <h2 style={styles.sectionTitle}>カフェ指導の予約</h2>
             <form onSubmit={handleCreateBooking} style={styles.formGrid}>
               <div>
-                <label style={styles.label}>提携カフェ</label>
+                <label style={styles.label}>利用カフェ・店舗 *</label>
                 <select
-                  value={selectedCafeId}
-                  onChange={(e) => setSelectedCafeId(e.target.value)}
+                  value={selectedVenue}
+                  onChange={(e) => setSelectedVenue(e.target.value)}
                   style={styles.input}
+                  required
                 >
-                  <option value="">カフェを選択（任意）</option>
-                  {cafes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.full_name}（{c.area}）
-                    </option>
+                  {cafes.length > 0 && (
+                    <optgroup label="★ 公認提携カフェ（優先）">
+                      {cafes.map((c) => (
+                        <option key={c.id} value={`partner:${c.id}`}>
+                          {c.full_name}（{c.area}）
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+
+                  {GENERAL_CAFE_OPTIONS.map((grp) => (
+                    <optgroup key={grp.group} label={grp.group}>
+                      {grp.items.map((shop) => (
+                        <option key={shop} value={`general:${shop}`}>
+                          {shop}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </div>
