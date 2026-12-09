@@ -4,9 +4,43 @@ import { supabase, isSupabaseConfigured } from './supabase';
 import { TERMS_BY_ROLE } from './terms';
 
 const ROLE_OPTIONS = [
-  { id: 'student', label: '受講生・保護者', desc: 'カフェで熊大生などの指導を受けたい方' },
-  { id: 'tutor', label: '学生講師', desc: '熊本大学生などの登録講師として指導したい方' },
-  { id: 'cafe', label: '提携カフェ店舗', desc: '空き時間の送客・クーポン連携をしたい店舗様' },
+  { value: 'student', label: '受講生・保護者' },
+  { value: 'tutor', label: '指導講師（大学生・社会人）' },
+  { value: 'cafe', label: '提供カフェ店舗' },
+];
+
+const AREA_OPTIONS = [
+  '熊本市中央区（黒髪・子飼）',
+  '熊本市中央区（通町筋・下通・上通・中心市街地）',
+  '熊本市中央区（水前寺・帯山・九品寺・大江）',
+  '熊本市東区（健軍・江津・長嶺・託麻）',
+  '熊本市西区（熊本駅・田崎・上熊本）',
+  '熊本市南区（平成・田迎・川尻・富合・城南）',
+  '熊本市北区（武蔵ヶ丘・光の森周辺・植木）',
+  '合志市・菊陽町・大津町（光の森・セミコン周辺）',
+  '宇土市・宇城市・嘉島町・益城町',
+  'その他（オンライン・その他エリア）',
+];
+
+const SUBJECT_OPTIONS = [
+  '英語・数学',
+  '国語・社会・理科',
+  '中学受験・高校受験対策',
+  '大学受験対策（共通テスト・二次）',
+  'プログラミング・AI活用',
+  '自習サポート・学習習慣づくり',
+];
+
+const TIME_SLOT_OPTIONS = [
+  '10:00〜11:00',
+  '11:00〜12:00',
+  '13:00〜14:00',
+  '14:00〜15:00',
+  '15:00〜16:00',
+  '16:00〜17:00',
+  '17:00〜18:00',
+  '18:00〜19:00',
+  '19:00〜20:00',
 ];
 
 export default function App() {
@@ -14,710 +48,860 @@ export default function App() {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // 未ログイン画面のステップ: 'terms' -> 'form' -> 'sent' | 'login'
-  const [authStep, setAuthStep] = useState('terms');
+  // 認証画面ステート: 'role_terms' | 'register' | 'login' | 'check_email'
+  const [authStep, setAuthStep] = useState('role_terms');
   const [selectedRole, setSelectedRole] = useState('student');
-  const [agreed, setAgreed] = useState(false);
-  const [agreedAt, setAgreedAt] = useState('');
+  const [agreedTerms, setAgreedTerms] = useState(false);
 
-  // 共通＆区分別入力項目
-  const [name, setName] = useState('');
+  // 登録フォーム
+  const [fullName, setFullName] = useState('');
   const [furigana, setFurigana] = useState('');
+  const [area, setArea] = useState(AREA_OPTIONS[0]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [area, setArea] = useState('熊本市中央区（黒髪・子飼）');
-  // 講師用
-  const [university, setUniversity] = useState('');
-  const [phone, setPhone] = useState('');
-  const [subjects, setSubjects] = useState('英語・数学');
-  // 提携カフェ用
-  const [cafeName, setCafeName] = useState('');
-  const [cafeHours, setCafeHours] = useState('平日 16:00〜20:00');
-  const [couponText, setCouponText] = useState('ドリンク100円引き');
 
+  // メッセージ
+  const [errorMsg, setErrorMsg] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  // ダッシュボード用ステート
   const [cafes, setCafes] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [selectedCafeId, setSelectedCafeId] = useState('');
-  const [bookingDate, setBookingDate] = useState('2026-12-12');
-  const [timeSlot, setTimeSlot] = useState('17:00〜18:00');
-  const [bookingSubject, setBookingSubject] = useState('英語・数学');
-
-  const [message, setMessage] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-
-  const syncProfileFromUser = async (user) => {
-    if (!supabase || !user) return null;
-    const meta = user.user_metadata || {};
-    const { data: existing } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', user.id)
-      .maybeSingle();
-
-    const payload = {
-      id: user.id,
-      email: user.email,
-      name: existing?.name || meta.name || user.email?.split('@')[0] || 'ユーザー',
-      furigana: existing?.furigana || meta.furigana || '',
-      role: existing?.role || meta.role || 'student',
-      area: existing?.area || meta.area || '熊本市中央区（黒髪・子飼）',
-      university: existing?.university || meta.university || '',
-      phone: existing?.phone || meta.phone || '',
-      subjects: existing?.subjects || meta.subjects || '英語・数学',
-      cafe_name: existing?.cafe_name || meta.cafe_name || '',
-      cafe_hours: existing?.cafe_hours || meta.cafe_hours || '',
-      coupon_text: existing?.coupon_text || meta.coupon_text || '',
-      agreed_at: existing?.agreed_at || meta.agreed_at || new Date().toISOString(),
-    };
-
-    await supabase.from('profiles').upsert(payload);
-    setProfile(payload);
-    return payload;
-  };
-
-  const loadPublicData = async () => {
-    if (!supabase) return;
-    const { data: cafeList } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('role', 'cafe')
-      .order('created_at', { ascending: false });
-    setCafes(cafeList || []);
-    if (cafeList && cafeList.length > 0 && !selectedCafeId) {
-      setSelectedCafeId(cafeList[0].id);
-    }
-
-    const { data: bookingList } = await supabase
-      .from('bookings')
-      .select('*')
-      .order('created_at', { ascending: false });
-    setBookings(bookingList || []);
-  };
+  const [subject, setSubject] = useState(SUBJECT_OPTIONS[0]);
+  const [bookingDate, setBookingDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 3);
+    return d.toISOString().split('T')[0];
+  });
+  const [timeSlot, setTimeSlot] = useState(TIME_SLOT_OPTIONS[6]);
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) {
+    if (!isSupabaseConfigured) {
       setLoading(false);
       return;
     }
 
-    const init = async () => {
-      try {
-        const { data } = await supabase.auth.getSession();
-        const s = data?.session || null;
-        setSession(s);
-        if (s?.user) {
-          await syncProfileFromUser(s.user);
-          setMessage('本登録が完了し、スタカフェにログインしました！');
-        }
-        await loadPublicData();
-      } catch (e) {
-        setErrorMsg(e.message || '初期化中にエラーが発生しました');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    init();
-
-    const { data: authListener } = supabase.auth.onAuthStateChange(async (_event, nextSession) => {
-      setSession(nextSession);
-      if (nextSession?.user) {
-        await syncProfileFromUser(nextSession.user);
-        await loadPublicData();
-        setMessage('本登録が完了し、スタカフェにログインしました！');
+    supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
+      setSession(currentSession);
+      if (currentSession) {
+        initializeUserAndData(currentSession.user, true);
       } else {
-        setProfile(null);
+        setLoading(false);
       }
     });
 
-    return () => {
-      authListener?.subscription?.unsubscribe();
-    };
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, newSession) => {
+      setSession(newSession);
+      if (newSession) {
+        initializeUserAndData(newSession.user, event === 'SIGNED_IN');
+      } else {
+        setProfile(null);
+        setLoading(false);
+      }
+    });
+
+    return () => subscription.unsubscribe();
   }, []);
 
-  const handleSelectRole = (roleId) => {
-    setSelectedRole(roleId);
-    setAgreed(false);
+  async function initializeUserAndData(user, showWelcome = false) {
+    setLoading(true);
     setErrorMsg('');
-  };
-
-  const handleProceedFromTerms = (e) => {
-    e.preventDefault();
-    if (!agreed) {
-      setErrorMsg('選択した区分の利用規約にチェックを入れてください。');
-      return;
-    }
-    setAgreedAt(new Date().toISOString());
-    setErrorMsg('');
-    setAuthStep('form');
-  };
-
-  const handleSignupSubmit = async (e) => {
-    e.preventDefault();
-    setErrorMsg('');
-    setMessage('');
-    if (!supabase) {
-      setErrorMsg('Supabase環境変数が設定されていません。');
-      return;
-    }
-    setSubmitting(true);
 
     try {
-      const redirectTo = window.location.origin;
+      const meta = user.user_metadata || {};
+      const { data: existingProfile } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      let currentProfile = existingProfile;
+
+      if (!currentProfile) {
+        const newProfile = {
+          id: user.id,
+          role: meta.role || 'student',
+          full_name: meta.full_name || user.email?.split('@')[0] || '利用者',
+          furigana: meta.furigana || '',
+          area: meta.area || AREA_OPTIONS[0],
+          email: user.email || '',
+          terms_agreed_at: meta.terms_agreed_at || new Date().toISOString(),
+        };
+
+        const { data: inserted, error: insertErr } = await supabase
+          .from('profiles')
+          .upsert(newProfile)
+          .select()
+          .single();
+
+        if (insertErr) {
+          console.error('Profile upsert error:', insertErr);
+          currentProfile = newProfile;
+        } else {
+          currentProfile = inserted;
+        }
+      }
+
+      setProfile(currentProfile);
+      if (showWelcome) {
+        setInfoMsg('本登録が完了し、スタカフェにログインしました！');
+      }
+
+      await fetchDashboardData(user.id);
+    } catch (err) {
+      console.error(err);
+      setErrorMsg('データの読み込み中にエラーが発生しました。');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function fetchDashboardData(userId) {
+    const { data: cafeList } = await supabase
+      .from('profiles')
+      .select('id, full_name, area')
+      .eq('role', 'cafe');
+    setCafes(cafeList || []);
+
+    const { data: bookingList } = await supabase
+      .from('bookings')
+      .select('*')
+      .or(`student_id.eq.${userId},tutor_id.eq.${userId},cafe_id.eq.${userId}`)
+      .order('booking_date', { ascending: true });
+    setBookings(bookingList || []);
+  }
+
+  function handleProceedToRegister() {
+    setErrorMsg('');
+    if (!agreedTerms) {
+      setErrorMsg('利用規約への同意チェックを入れてください。');
+      return;
+    }
+    setAuthStep('register');
+  }
+
+  async function handleSignUp(e) {
+    e.preventDefault();
+    setErrorMsg('');
+    setInfoMsg('');
+
+    if (!fullName.trim()) {
+      setErrorMsg('氏名（または店舗名）を入力してください。');
+      return;
+    }
+    if (!area) {
+      setErrorMsg('活動・希望エリアを選択してください。');
+      return;
+    }
+    if (password.length < 6) {
+      setErrorMsg('パスワードは6文字以上で入力してください。');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
         options: {
-          emailRedirectTo: redirectTo,
+          emailRedirectTo: window.location.origin,
           data: {
-            name: name.trim(),
-            furigana: furigana.trim(),
             role: selectedRole,
-            area: area.trim(),
-            university: selectedRole === 'tutor' ? university.trim() : '',
-            phone: selectedRole === 'tutor' ? phone.trim() : '',
-            subjects: selectedRole === 'tutor' ? subjects.trim() : '',
-            cafe_name: selectedRole === 'cafe' ? (cafeName.trim() || name.trim()) : '',
-            cafe_hours: selectedRole === 'cafe' ? cafeHours.trim() : '',
-            coupon_text: selectedRole === 'cafe' ? couponText.trim() : '',
-            agreed_at: agreedAt || new Date().toISOString(),
+            full_name: fullName.trim(),
+            furigana: furigana.trim(),
+            area,
+            terms_agreed_at: new Date().toISOString(),
           },
         },
       });
-      if (error) throw error;
 
-      // メール確認がオフ環境等で即セッションが返った場合もそのまま本登録完了へ進める
-      if (data?.session?.user) {
-        setSession(data.session);
-        await syncProfileFromUser(data.session.user);
-        await loadPublicData();
-        setMessage('本登録が完了しました！');
+      if (error) {
+        setErrorMsg(error.message);
+      } else if (data?.session) {
+        setInfoMsg('登録が完了し、ログインしました！');
       } else {
-        setAuthStep('sent');
+        setAuthStep('check_email');
       }
     } catch (err) {
-      setErrorMsg(err.message || '仮登録に失敗しました。入力内容をご確認ください。');
+      setErrorMsg(err?.message || '通信エラーが発生しました。');
     } finally {
       setSubmitting(false);
     }
-  };
+  }
 
-  const handleLoginSubmit = async (e) => {
+  async function handleLogin(e) {
     e.preventDefault();
     setErrorMsg('');
-    setMessage('');
-    if (!supabase) return;
+    setInfoMsg('');
     setSubmitting(true);
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
+      const { error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
-      if (error) throw error;
-      setSession(data.session);
-      await syncProfileFromUser(data.user);
-      await loadPublicData();
-      setMessage('ログインしました。');
+      if (error) {
+        setErrorMsg('メールアドレスまたはパスワードが正しくありません。');
+      }
     } catch (err) {
-      setErrorMsg(err.message || 'ログインに失敗しました。メール認証済みかご確認ください。');
+      setErrorMsg(err?.message || 'ログイン中にエラーが発生しました。');
     } finally {
       setSubmitting(false);
     }
-  };
+  }
 
-  const handleCreateBooking = async (e) => {
-    e.preventDefault();
-    if (!supabase || !session) return;
-    setSubmitting(true);
-    setErrorMsg('');
-    try {
-      const { error } = await supabase.from('bookings').insert({
-        student_id: session.user.id,
-        cafe_id: selectedCafeId || null,
-        booking_date: bookingDate,
-        time_slot: timeSlot,
-        subject: bookingSubject,
-        status: '予約確定',
-      });
-      if (error) throw error;
-      await loadPublicData();
-      setMessage('カフェ指導の予約を登録しました！');
-    } catch (err) {
-      setErrorMsg(err.message || '予約の登録に失敗しました。');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleLogout = async () => {
-    if (supabase) await supabase.auth.signOut();
+  async function handleLogout() {
+    await supabase.auth.signOut();
     setSession(null);
     setProfile(null);
-    setAuthStep('terms');
-    setAgreed(false);
-    setMessage('');
+    setInfoMsg('');
     setErrorMsg('');
-  };
+    setAuthStep('login');
+  }
+
+  async function handleCreateBooking(e) {
+    e.preventDefault();
+    if (!session?.user) return;
+    setErrorMsg('');
+    setInfoMsg('');
+    setSubmitting(true);
+
+    try {
+      const payload = {
+        student_id: session.user.id,
+        cafe_id: selectedCafeId || null,
+        subject,
+        booking_date: bookingDate,
+        time_slot: timeSlot,
+        status: 'pending',
+      };
+
+      const { error } = await supabase.from('bookings').insert(payload);
+      if (error) {
+        setErrorMsg(`予約登録エラー: ${error.message}`);
+      } else {
+        setInfoMsg('カフェ指導の予約を確定しました！');
+        await fetchDashboardData(session.user.id);
+      }
+    } catch (err) {
+      setErrorMsg('予約の送信に失敗しました。');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const currentTerms = TERMS_BY_ROLE[selectedRole] || TERMS_BY_ROLE.student;
+  const roleLabel =
+    ROLE_OPTIONS.find((r) => r.value === (profile?.role || selectedRole))?.label ||
+    '受講生・保護者';
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-stone-600 text-sm">
-        スタカフェを読み込み中...
+      <div style={styles.page}>
+        <div style={styles.card}>
+          <p style={styles.muted}>読み込み中...</p>
+        </div>
       </div>
     );
   }
 
-  if (!isSupabaseConfigured) {
+  // ログイン済みダッシュボード
+  if (session && profile) {
     return (
-      <div className="max-w-lg mx-auto mt-12 p-6 bg-white rounded-2xl border border-amber-300 shadow-sm">
-        <h1 className="text-lg font-bold mb-2">Supabase環境変数が未設定です</h1>
-        <p className="text-sm text-stone-600 leading-relaxed">
-          Netlifyの Environment variables に <code>VITE_SUPABASE_URL</code> と <code>VITE_SUPABASE_ANON_KEY</code> を設定して再デプロイしてください。
-        </p>
-      </div>
-    );
-  }
-
-  if (!session || !profile) {
-    const activeTerm = TERMS_BY_ROLE[selectedRole];
-
-    return (
-      <div className="min-h-screen py-8 px-4">
-        <div className="max-w-xl mx-auto bg-white rounded-2xl border border-stone-200 shadow-sm p-6">
-          <div className="flex items-center justify-between gap-2">
+      <div style={styles.page}>
+        <div style={styles.container}>
+          <div style={styles.headerCard}>
             <div>
-              <p className="text-xs font-semibold text-amber-700">入会金0円・公認提携カフェモデル</p>
-              <h1 className="text-2xl font-bold mt-0.5">スタカフェ（STUDYCAFE MATCH）</h1>
+              <span style={styles.badge}>{roleLabel}</span>
+              <h1 style={styles.title}>{profile.full_name}</h1>
+              <p style={styles.subText}>
+                {profile.area} ／ {profile.email}
+              </p>
+            </div>
+            <button onClick={handleLogout} style={styles.outlineBtn}>
+              ログアウト
+            </button>
+          </div>
+
+          {infoMsg && <div style={styles.successBox}>{infoMsg}</div>}
+          {errorMsg && <div style={styles.errorBox}>{errorMsg}</div>}
+
+          <div style={styles.card}>
+            <h2 style={styles.sectionTitle}>提携カフェ一覧（クーポン連動）</h2>
+            {cafes.length === 0 ? (
+              <p style={styles.muted}>
+                まだ提携カフェが登録されていません。「提供カフェ店舗」区分で登録するとここに表示されます。
+              </p>
+            ) : (
+              <div style={styles.list}>
+                {cafes.map((c) => (
+                  <div key={c.id} style={styles.listItem}>
+                    <strong>{c.full_name}</strong>
+                    <span style={styles.muted}>（{c.area}）</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div style={styles.card}>
+            <h2 style={styles.sectionTitle}>カフェ指導の予約</h2>
+            <form onSubmit={handleCreateBooking} style={styles.formGrid}>
+              <div>
+                <label style={styles.label}>提携カフェ</label>
+                <select
+                  value={selectedCafeId}
+                  onChange={(e) => setSelectedCafeId(e.target.value)}
+                  style={styles.input}
+                >
+                  <option value="">カフェを選択（任意）</option>
+                  {cafes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.full_name}（{c.area}）
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={styles.label}>教科・テーマ</label>
+                <select
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value)}
+                  style={styles.input}
+                >
+                  {SUBJECT_OPTIONS.map((subj) => (
+                    <option key={subj} value={subj}>
+                      {subj}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={styles.label}>希望日</label>
+                <input
+                  type="date"
+                  value={bookingDate}
+                  onChange={(e) => setBookingDate(e.target.value)}
+                  style={styles.input}
+                  required
+                />
+              </div>
+
+              <div>
+                <label style={styles.label}>時間帯</label>
+                <select
+                  value={timeSlot}
+                  onChange={(e) => setTimeSlot(e.target.value)}
+                  style={styles.input}
+                >
+                  {TIME_SLOT_OPTIONS.map((slot) => (
+                    <option key={slot} value={slot}>
+                      {slot}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ gridColumn: '1 / -1' }}>
+                <button type="submit" disabled={submitting} style={styles.primaryBtn}>
+                  {submitting ? '送信中...' : '予約を確定する'}
+                </button>
+              </div>
+            </form>
+
+            <div style={{ marginTop: 20 }}>
+              <p style={styles.subTitle}>登録済みの予約一覧（{bookings.length}件）</p>
+              {bookings.map((b) => (
+                <div key={b.id} style={styles.listItem}>
+                  <span>
+                    {b.booking_date} {b.time_slot} ｜ {b.subject}
+                  </span>
+                  <span style={styles.statusTag}>{b.status}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 未ログイン画面
+  return (
+    <div style={styles.page}>
+      <div style={styles.container}>
+        <div style={styles.card}>
+          <div style={styles.topRow}>
+            <div>
+              <p style={styles.kicker}>入会金0円・公認提携カフェモデル</p>
+              <h1 style={styles.brandTitle}>スタカフェ（STUDYCAFE MATCH）</h1>
             </div>
             {authStep !== 'login' ? (
               <button
                 type="button"
-                onClick={() => { setAuthStep('login'); setErrorMsg(''); }}
-                className="text-xs px-3 py-1.5 rounded-lg border border-stone-300 hover:bg-stone-50"
+                onClick={() => {
+                  setErrorMsg('');
+                  setAuthStep('login');
+                }}
+                style={styles.outlineBtn}
               >
                 ログインへ
               </button>
             ) : (
               <button
                 type="button"
-                onClick={() => { setAuthStep('terms'); setErrorMsg(''); }}
-                className="text-xs px-3 py-1.5 rounded-lg border border-stone-300 hover:bg-stone-50"
+                onClick={() => {
+                  setErrorMsg('');
+                  setAuthStep('role_terms');
+                }}
+                style={styles.outlineBtn}
               >
-                新規登録へ戻る
+                新規登録へ
               </button>
             )}
           </div>
 
-          {errorMsg && (
-            <div className="mt-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
-              {errorMsg}
-            </div>
-          )}
+          {errorMsg && <div style={styles.errorBox}>{errorMsg}</div>}
+          {infoMsg && <div style={styles.successBox}>{infoMsg}</div>}
 
-          {authStep === 'login' && (
-            <form onSubmit={handleLoginSubmit} className="mt-6 space-y-4">
-              <h2 className="text-base font-bold">本登録済みアカウントでログイン</h2>
-              <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">メールアドレス</label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">パスワード</label>
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold disabled:opacity-50"
-              >
-                {submitting ? 'ログイン中...' : 'ログイン'}
-              </button>
-            </form>
-          )}
-
-          {authStep === 'terms' && (
-            <form onSubmit={handleProceedFromTerms} className="mt-6 space-y-5">
-              <div>
-                <p className="text-xs font-semibold text-stone-700 mb-2">
-                  1. ご利用区分を選択して専用規約をご確認ください
-                </p>
-                <div className="grid sm:grid-cols-3 gap-2">
-                  {ROLE_OPTIONS.map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => handleSelectRole(r.id)}
-                      className={`p-3 rounded-xl border text-left transition ${
-                        selectedRole === r.id
-                          ? 'border-amber-700 bg-amber-50 text-stone-900 ring-1 ring-amber-700'
-                          : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
-                      }`}
-                    >
-                      <div className="text-sm font-bold">{r.label}</div>
-                      <div className="text-[11px] text-stone-500 mt-0.5 leading-snug">{r.desc}</div>
-                    </button>
-                  ))}
-                </div>
+          {authStep === 'role_terms' && (
+            <div>
+              <p style={styles.label}>1. ご利用区分を選択してください</p>
+              <div style={styles.roleTabs}>
+                {ROLE_OPTIONS.map((r) => (
+                  <button
+                    key={r.value}
+                    type="button"
+                    onClick={() => {
+                      setSelectedRole(r.value);
+                      setAgreedTerms(false);
+                      setErrorMsg('');
+                    }}
+                    style={
+                      selectedRole === r.value ? styles.roleTabActive : styles.roleTab
+                    }
+                  >
+                    {r.label}
+                  </button>
+                ))}
               </div>
 
-              <div className="border border-stone-200 rounded-xl p-4 bg-stone-50">
-                <h2 className="text-sm font-bold text-stone-900">{activeTerm.title}</h2>
-                <p className="text-xs text-stone-600 mt-0.5">{activeTerm.summary}</p>
-                <div className="mt-3 max-h-56 overflow-y-auto space-y-2 pr-1 text-xs text-stone-700 leading-relaxed bg-white p-3 rounded-lg border border-stone-200">
-                  {activeTerm.clauses.map((clause, idx) => (
-                    <p key={idx}>{clause}</p>
-                  ))}
-                </div>
+              <p style={{ ...styles.label, marginTop: 18 }}>
+                2. {currentTerms.title}をご確認のうえ同意してください
+              </p>
+              <div style={styles.termsBox}>
+                {currentTerms.sections.map((sec, idx) => (
+                  <div key={idx} style={{ marginBottom: 12 }}>
+                    <strong>{sec.heading}</strong>
+                    <p style={styles.termsText}>{sec.body}</p>
+                  </div>
+                ))}
               </div>
 
-              <label className="flex items-start gap-2.5 cursor-pointer select-none">
+              <label style={styles.checkboxRow}>
                 <input
                   type="checkbox"
-                  checked={agreed}
-                  onChange={(e) => setAgreed(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-stone-300 text-amber-700"
+                  checked={agreedTerms}
+                  onChange={(e) => setAgreedTerms(e.target.checked)}
                 />
-                <span className="text-xs font-medium text-stone-800 leading-relaxed">
-                  「{ROLE_OPTIONS.find((r) => r.id === selectedRole)?.label}」向けの利用規約・ルールを確認し、同意して基本情報入力へ進みます。
-                </span>
+                <span>上記の「{currentTerms.title}」の内容を確認し、同意します</span>
               </label>
 
               <button
-                type="submit"
-                className="w-full py-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold"
+                type="button"
+                onClick={handleProceedToRegister}
+                style={{ ...styles.primaryBtn, marginTop: 16, width: '100%' }}
               >
-                同意して基本情報の入力へ進む
+                同意して基本情報入力へ進む
               </button>
-            </form>
+            </div>
           )}
 
-          {authStep === 'form' && (
-            <form onSubmit={handleSignupSubmit} className="mt-6 space-y-4">
-              <div className="flex items-center justify-between bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
-                <span className="text-xs font-semibold text-amber-900">
-                  選択区分：{ROLE_OPTIONS.find((r) => r.id === selectedRole)?.label}（規約同意済み）
+          {authStep === 'register' && (
+            <form onSubmit={handleSignUp}>
+              <div style={styles.selectedRoleBar}>
+                <span>
+                  選択区分：<strong>{roleLabel}</strong>（規約同意済み）
                 </span>
                 <button
                   type="button"
-                  onClick={() => setAuthStep('terms')}
-                  className="text-xs underline text-amber-800"
+                  onClick={() => setAuthStep('role_terms')}
+                  style={styles.linkBtn}
                 >
                   区分・規約を変更
                 </button>
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-3">
+              <div style={styles.formGrid}>
                 <div>
-                  <label className="block text-xs font-medium text-stone-700 mb-1">
-                    {selectedRole === 'cafe' ? 'ご担当者氏名' : '氏名（フルネーム）'} *
+                  <label style={styles.label}>
+                    {selectedRole === 'cafe'
+                      ? '店舗名 *'
+                      : '氏名（フルネーム） *'}
                   </label>
                   <input
                     type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder={
+                      selectedRole === 'cafe' ? '例：カフェ黒髪' : '例：矢野賞太'
+                    }
+                    style={styles.input}
                     required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="例：熊本 太郎"
-                    className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm"
                   />
                 </div>
+
                 <div>
-                  <label className="block text-xs font-medium text-stone-700 mb-1">ふりがな</label>
+                  <label style={styles.label}>ふりがな</label>
                   <input
                     type="text"
                     value={furigana}
                     onChange={(e) => setFurigana(e.target.value)}
-                    placeholder="例：くまもと たろう"
-                    className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm"
+                    placeholder="例：やのしょうた"
+                    style={styles.input}
+                  />
+                </div>
+
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label style={styles.label}>活動・希望エリア *</label>
+                  <select
+                    value={area}
+                    onChange={(e) => setArea(e.target.value)}
+                    style={styles.input}
+                    required
+                  >
+                    {AREA_OPTIONS.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label style={styles.label}>メールアドレス（本登録URL送信先） *</label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="example@gmail.com"
+                    style={styles.input}
+                    required
+                  />
+                </div>
+
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label style={styles.label}>パスワード（6文字以上） *</label>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="6文字以上の半角英数字"
+                    style={styles.input}
+                    required
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">活動・希望エリア *</label>
-                <input
-                  type="text"
-                  required
-                  value={area}
-                  onChange={(e) => setArea(e.target.value)}
-                  placeholder="例：熊本市中央区（黒髪・子飼）"
-                  className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm"
-                />
-              </div>
-
-              {selectedRole === 'tutor' && (
-                <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-3">
-                  <p className="text-xs font-bold text-stone-800">学生講師 登録項目</p>
-                  <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">所属大学・学部・学年 *</label>
-                    <input
-                      type="text"
-                      required
-                      value={university}
-                      onChange={(e) => setUniversity(e.target.value)}
-                      placeholder="例：熊本大学 教育学部 2年"
-                      className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white"
-                    />
-                  </div>
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-stone-700 mb-1">電話番号（緊急連絡用） *</label>
-                      <input
-                        type="tel"
-                        required
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="例：090-0000-0000"
-                        className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-stone-700 mb-1">指導可能科目</label>
-                      <input
-                        type="text"
-                        value={subjects}
-                        onChange={(e) => setSubjects(e.target.value)}
-                        placeholder="例：英語・数学"
-                        className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {selectedRole === 'cafe' && (
-                <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-3">
-                  <p className="text-xs font-bold text-stone-800">提携カフェ店舗 登録項目</p>
-                  <div>
-                    <label className="block text-xs font-medium text-stone-700 mb-1">店舗名 *</label>
-                    <input
-                      type="text"
-                      required
-                      value={cafeName}
-                      onChange={(e) => setCafeName(e.target.value)}
-                      placeholder="例：黒髪コーヒーラウンジ"
-                      className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white"
-                    />
-                  </div>
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-stone-700 mb-1">受入可能時間帯</label>
-                      <input
-                        type="text"
-                        value={cafeHours}
-                        onChange={(e) => setCafeHours(e.target.value)}
-                        className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-stone-700 mb-1">提携クーポン特典</label>
-                      <input
-                        type="text"
-                        value={couponText}
-                        onChange={(e) => setCouponText(e.target.value)}
-                        className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">メールアドレス（本登録URL送信先） *</label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">パスワード（6文字以上） *</label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="6文字以上"
-                  className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm"
-                />
-              </div>
-
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold disabled:opacity-50"
+                style={{ ...styles.primaryBtn, marginTop: 18, width: '100%' }}
               >
-                {submitting ? '仮登録メール送信中...' : '仮登録して確認メールを送る'}
+                {submitting ? '送信中...' : '仮登録して確認メールを送る'}
               </button>
             </form>
           )}
 
-          {authStep === 'sent' && (
-            <div className="mt-6 p-5 rounded-xl bg-amber-50 border border-amber-200 space-y-3">
-              <h2 className="text-base font-bold text-amber-950">本登録用の確認メールを送信しました</h2>
-              <p className="text-xs text-stone-700 leading-relaxed">
-                <strong>{email}</strong> 宛に本登録用URLを送信しました。メール内のリンクをクリックすると本登録が完了し、スタカフェのマイページへ進みます。
-              </p>
-              <p className="text-[11px] text-stone-500">
-                ※届かない場合は迷惑メールフォルダをご確認いただくか、Supabase側の Redirect URLs に本サイトのURLが登録されているかご確認ください。
+          {authStep === 'check_email' && (
+            <div style={styles.checkEmailBox}>
+              <h2 style={styles.sectionTitle}>確認メールを送信しました</h2>
+              <p style={styles.termsText}>
+                <strong>{email}</strong> 宛に本登録用の確認メールをお送りしました。
+                メール内のリンクをクリックすると本登録が完了し、自動でログインします。
               </p>
               <button
                 type="button"
                 onClick={() => setAuthStep('login')}
-                className="text-xs px-3 py-1.5 rounded-lg bg-white border border-stone-300 hover:bg-stone-50"
+                style={{ ...styles.outlineBtn, marginTop: 12 }}
               >
-                メール認証済みなのでログインへ進む
+                ログイン画面へ戻る
               </button>
             </div>
           )}
-        </div>
-      </div>
-    );
-  }
 
-  return (
-    <div className="min-h-screen py-8 px-4">
-      <div className="max-w-3xl mx-auto space-y-6">
-        <div className="bg-white rounded-2xl border border-stone-200 p-5 flex items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold text-amber-700">
-              {ROLE_OPTIONS.find((r) => r.id === profile.role)?.label || profile.role}
-            </p>
-            <h1 className="text-xl font-bold mt-0.5">{profile.cafe_name || profile.name}</h1>
-            <p className="text-xs text-stone-500 mt-0.5">
-              {profile.area}
-              {profile.university ? ` ／ ${profile.university}` : ''}
-              {` ／ ${profile.email}`}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="px-3 py-1.5 text-xs border border-stone-300 rounded-lg hover:bg-stone-50"
-          >
-            ログアウト
-          </button>
-        </div>
-
-        {message && (
-          <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium p-3.5 rounded-xl">
-            {message}
-          </div>
-        )}
-
-        <div className="bg-white rounded-2xl border border-stone-200 p-5">
-          <h2 className="font-bold text-base mb-3">提携カフェ一覧（クーポン連動）</h2>
-          {cafes.length === 0 ? (
-            <p className="text-xs text-stone-500">
-              まだ提携カフェが登録されていません。「提携カフェ店舗」区分で登録するとここに表示されます。
-            </p>
-          ) : (
-            <div className="grid sm:grid-cols-2 gap-3">
-              {cafes.map((c) => (
-                <div key={c.id} className="border border-stone-200 rounded-xl p-3.5">
-                  <p className="font-bold text-sm">{c.cafe_name || c.name}</p>
-                  <p className="text-xs text-stone-500 mt-0.5">
-                    {c.area} {c.cafe_hours ? `／ ${c.cafe_hours}` : ''}
-                  </p>
-                  {c.coupon_text && (
-                    <span className="inline-block mt-2 text-xs bg-amber-100 text-amber-900 px-2.5 py-0.5 rounded-full">
-                      特典：{c.coupon_text}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="bg-white rounded-2xl border border-stone-200 p-5">
-          <h2 className="font-bold text-base mb-3">カフェ指導の予約</h2>
-          <form onSubmit={handleCreateBooking} className="grid sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs text-stone-600 mb-1">提携カフェ</label>
-              <select
-                value={selectedCafeId}
-                onChange={(e) => setSelectedCafeId(e.target.value)}
-                className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm"
-              >
-                <option value="">カフェを選択（任意）</option>
-                {cafes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.cafe_name || c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs text-stone-600 mb-1">教科・テーマ</label>
-              <input
-                type="text"
-                value={bookingSubject}
-                onChange={(e) => setBookingSubject(e.target.value)}
-                className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-stone-600 mb-1">希望日</label>
-              <input
-                type="date"
-                value={bookingDate}
-                onChange={(e) => setBookingDate(e.target.value)}
-                className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-stone-600 mb-1">時間帯</label>
-              <input
-                type="text"
-                value={timeSlot}
-                onChange={(e) => setTimeSlot(e.target.value)}
-                className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm"
-              />
-            </div>
-            <div className="sm:col-span-2">
+          {authStep === 'login' && (
+            <form onSubmit={handleLogin}>
+              <div style={{ marginBottom: 14 }}>
+                <label style={styles.label}>メールアドレス</label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  style={styles.input}
+                  required
+                />
+              </div>
+              <div style={{ marginBottom: 18 }}>
+                <label style={styles.label}>パスワード</label>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  style={styles.input}
+                  required
+                />
+              </div>
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold disabled:opacity-50"
+                style={{ ...styles.primaryBtn, width: '100%' }}
               >
-                予約を確定する
+                {submitting ? 'ログイン中...' : 'ログインする'}
               </button>
-            </div>
-          </form>
-
-          <div className="mt-5 pt-4 border-t border-stone-100">
-            <h3 className="text-xs font-semibold text-stone-500 mb-2">登録済みの予約一覧（{bookings.length}件）</h3>
-            <ul className="space-y-1.5 text-sm">
-              {bookings.map((b) => (
-                <li key={b.id} className="flex justify-between bg-stone-50 px-3 py-2 rounded-lg">
-                  <span>
-                    {b.booking_date}（{b.time_slot}）— {b.subject}
-                  </span>
-                  <span className="text-xs font-semibold text-emerald-700">{b.status}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+            </form>
+          )}
         </div>
       </div>
     </div>
   );
 }
+
+const styles = {
+  page: {
+    minHeight: '100vh',
+    backgroundColor: '#f7f4ef',
+    padding: '24px 16px',
+    fontFamily: '"Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif',
+    color: '#2c2520',
+  },
+  container: {
+    maxWidth: 720,
+    margin: '0 auto',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 16,
+  },
+  card: {
+    backgroundColor: '#ffffff',
+    borderRadius: 14,
+    padding: 24,
+    boxShadow: '0 2px 10px rgba(0,0,0,0.05)',
+  },
+  headerCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 14,
+    padding: 20,
+    boxShadow: '0 2px 10px rgba(0,0,0,0.05)',
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+  },
+  topRow: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 12,
+    marginBottom: 16,
+  },
+  kicker: {
+    fontSize: 12,
+    color: '#9a4d1e',
+    fontWeight: 'bold',
+    margin: '0 0 4px',
+  },
+  brandTitle: {
+    fontSize: 22,
+    margin: 0,
+    color: '#2c2520',
+  },
+  title: {
+    fontSize: 22,
+    margin: '4px 0',
+  },
+  subText: {
+    fontSize: 13,
+    color: '#6b625b',
+    margin: 0,
+  },
+  badge: {
+    display: 'inline-block',
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: '#9a4d1e',
+    backgroundColor: '#fdf1e8',
+    padding: '3px 10px',
+    borderRadius: 999,
+  },
+  sectionTitle: {
+    fontSize: 17,
+    margin: '0 0 12px',
+  },
+  subTitle: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    margin: '0 0 8px',
+  },
+  label: {
+    display: 'block',
+    fontSize: 13,
+    fontWeight: 'bold',
+    marginBottom: 6,
+  },
+  input: {
+    width: '100%',
+    padding: '10px 12px',
+    borderRadius: 8,
+    border: '1px solid #d8d0c7',
+    fontSize: 14,
+    boxSizing: 'border-box',
+    backgroundColor: '#fff',
+  },
+  formGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+    gap: 14,
+  },
+  primaryBtn: {
+    backgroundColor: '#9a4d1e',
+    color: '#fff',
+    border: 'none',
+    borderRadius: 8,
+    padding: '12px 18px',
+    fontSize: 14,
+    fontWeight: 'bold',
+    cursor: 'pointer',
+  },
+  outlineBtn: {
+    backgroundColor: '#fff',
+    color: '#5a5049',
+    border: '1px solid #d8d0c7',
+    borderRadius: 8,
+    padding: '8px 14px',
+    fontSize: 13,
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+  },
+  linkBtn: {
+    background: 'none',
+    border: 'none',
+    color: '#9a4d1e',
+    textDecoration: 'underline',
+    fontSize: 13,
+    cursor: 'pointer',
+  },
+  roleTabs: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  roleTab: {
+    flex: 1,
+    minWidth: 160,
+    padding: '10px 12px',
+    borderRadius: 8,
+    border: '1px solid #d8d0c7',
+    backgroundColor: '#faf8f5',
+    fontSize: 13,
+    cursor: 'pointer',
+  },
+  roleTabActive: {
+    flex: 1,
+    minWidth: 160,
+    padding: '10px 12px',
+    borderRadius: 8,
+    border: '2px solid #9a4d1e',
+    backgroundColor: '#fdf1e8',
+    color: '#9a4d1e',
+    fontWeight: 'bold',
+    fontSize: 13,
+    cursor: 'pointer',
+  },
+  termsBox: {
+    maxHeight: 210,
+    overflowY: 'auto',
+    border: '1px solid #e2dbd3',
+    borderRadius: 8,
+    padding: 14,
+    backgroundColor: '#fcfbf9',
+    fontSize: 13,
+  },
+  termsText: {
+    margin: '4px 0 0',
+    lineHeight: 1.6,
+    color: '#4a423c',
+  },
+  checkboxRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+    fontSize: 13,
+    fontWeight: 'bold',
+    cursor: 'pointer',
+  },
+  selectedRoleBar: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#fdf1e8',
+    padding: '10px 14px',
+    borderRadius: 8,
+    fontSize: 13,
+    marginBottom: 16,
+  },
+  errorBox: {
+    backgroundColor: '#fdecea',
+    color: '#b42318',
+    padding: '10px 14px',
+    borderRadius: 8,
+    fontSize: 13,
+    marginBottom: 14,
+  },
+  successBox: {
+    backgroundColor: '#ecfdf3',
+    color: '#067647',
+    padding: '10px 14px',
+    borderRadius: 8,
+    fontSize: 13,
+    marginBottom: 14,
+  },
+  checkEmailBox: {
+    backgroundColor: '#fcfbf9',
+    border: '1px solid #e2dbd3',
+    borderRadius: 10,
+    padding: 18,
+  },
+  list: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 8,
+  },
+  listItem: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: '10px 12px',
+    backgroundColor: '#faf8f5',
+    borderRadius: 8,
+    fontSize: 14,
+  },
+  statusTag: {
+    fontSize: 12,
+    padding: '2px 8px',
+    borderRadius: 999,
+    backgroundColor: '#efeae3',
+    color: '#5a5049',
+  },
+  muted: {
+    color: '#7a7068',
+    fontSize: 13,
+    margin: 0,
+  },
+};
