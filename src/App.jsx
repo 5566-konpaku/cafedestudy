@@ -22,7 +22,6 @@ const AREA_OPTIONS = [
   'その他（オンライン・その他エリア）',
 ];
 
-// 暫定利用可能な大手カフェ・ファミレス一覧（将来的に提携カフェのみへ移行可能）
 const GENERAL_CAFE_OPTIONS = [
   {
     group: '大手カフェチェーン',
@@ -178,24 +177,20 @@ export default function App() {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // 認証画面ステート: 'role_terms' | 'register' | 'login' | 'check_email'
   const [authStep, setAuthStep] = useState('role_terms');
   const [selectedRole, setSelectedRole] = useState('student');
   const [agreedTerms, setAgreedTerms] = useState(false);
 
-  // 登録フォーム
   const [fullName, setFullName] = useState('');
   const [furigana, setFurigana] = useState('');
   const [area, setArea] = useState(AREA_OPTIONS[0]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  // メッセージ
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // ダッシュボード用ステート
   const [cafes, setCafes] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [selectedVenue, setSelectedVenue] = useState('general:スターバックス コーヒー');
@@ -459,7 +454,6 @@ export default function App() {
     );
   }
 
-  // ログイン済みダッシュボード
   if (session && profile) {
     return (
       <div style={styles.page}>
@@ -600,3 +594,529 @@ export default function App() {
           </div>
         </div>
       </div>
+    );
+  }
+
+  return (
+    <div style={styles.page}>
+      <div style={styles.topBrandBar}>
+        <div style={styles.topBrandInner}>
+          <span style={styles.topBrandName}>STUDYCAFE MATCH</span>
+          <span style={styles.topBrandSub}>スタカフェ</span>
+        </div>
+      </div>
+
+      <div style={styles.container}>
+        <div style={styles.card}>
+          <div style={styles.topRow}>
+            <div>
+              <p style={styles.kicker}>入会金0円・公認提携カフェモデル</p>
+              <h1 style={styles.brandTitle}>スタカフェ（STUDYCAFE MATCH）</h1>
+            </div>
+            {authStep !== 'login' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg('');
+                  setAuthStep('login');
+                }}
+                style={styles.outlineBtn}
+              >
+                ログインへ
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg('');
+                  setAuthStep('role_terms');
+                }}
+                style={styles.outlineBtn}
+              >
+                新規登録へ
+              </button>
+            )}
+          </div>
+
+          {errorMsg && <div style={styles.errorBox}>{errorMsg}</div>}
+          {infoMsg && <div style={styles.successBox}>{infoMsg}</div>}
+
+          {authStep === 'role_terms' && (
+            <div>
+              <p style={styles.label}>1. ご利用区分を選択してください</p>
+              <div style={styles.roleTabs}>
+                {ROLE_OPTIONS.map((r) => (
+                  <button
+                    key={r.value}
+                    type="button"
+                    onClick={() => {
+                      setSelectedRole(r.value);
+                      setAgreedTerms(false);
+                      setErrorMsg('');
+                    }}
+                    style={
+                      selectedRole === r.value ? styles.roleTabActive : styles.roleTab
+                    }
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+
+              <p style={{ ...styles.label, marginTop: 18 }}>
+                2. {currentTerms.title}をご確認のうえ同意してください
+              </p>
+              <div style={styles.termsBox}>
+                {currentTerms.sections.map((sec, idx) => (
+                  <div key={idx} style={{ marginBottom: 12 }}>
+                    {sec.heading && <strong>{sec.heading}</strong>}
+                    <p style={styles.termsText}>{sec.body}</p>
+                  </div>
+                ))}
+              </div>
+
+              <label style={styles.checkboxRow}>
+                <input
+                  type="checkbox"
+                  checked={agreedTerms}
+                  onChange={(e) => setAgreedTerms(e.target.checked)}
+                />
+                <span>上記の「{currentTerms.title}」の内容を確認し、同意します</span>
+              </label>
+
+              <button
+                type="button"
+                onClick={handleProceedToRegister}
+                style={{ ...styles.primaryBtn, marginTop: 16, width: '100%' }}
+              >
+                同意して基本情報入力へ進む
+              </button>
+            </div>
+          )}
+
+          {authStep === 'register' && (
+            <form onSubmit={handleSignUp}>
+              <div style={styles.selectedRoleBar}>
+                <span>
+                  選択区分：<strong>{roleLabel}</strong>（規約同意済み）
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAuthStep('role_terms')}
+                  style={styles.linkBtn}
+                >
+                  区分・規約を変更
+                </button>
+              </div>
+
+              <div style={styles.formGrid}>
+                <div>
+                  <label style={styles.label}>
+                    {selectedRole === 'cafe'
+                      ? '店舗名 *'
+                      : '氏名（フルネーム） *'}
+                  </label>
+                  <input
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder={
+                      selectedRole === 'cafe' ? '例：カフェ黒髪' : '例：矢野賞太'
+                    }
+                    style={styles.input}
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label style={styles.label}>ふりがな</label>
+                  <input
+                    type="text"
+                    value={furigana}
+                    onChange={(e) => setFurigana(e.target.value)}
+                    placeholder="例：やのしょうた"
+                    style={styles.input}
+                  />
+                </div>
+
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label style={styles.label}>活動・希望エリア *</label>
+                  <select
+                    value={area}
+                    onChange={(e) => setArea(e.target.value)}
+                    style={styles.input}
+                    required
+                  >
+                    {AREA_OPTIONS.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label style={styles.label}>メールアドレス（本登録URL送信先） *</label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="example@gmail.com"
+                    style={styles.input}
+                    required
+                  />
+                </div>
+
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label style={styles.label}>パスワード（6文字以上） *</label>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="6文字以上の半角英数字"
+                    style={styles.input}
+                    required
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                style={{ ...styles.primaryBtn, marginTop: 18, width: '100%' }}
+              >
+                {submitting ? '送信中...' : '仮登録して確認メールを送る'}
+              </button>
+            </form>
+          )}
+
+          {authStep === 'check_email' && (
+            <div style={styles.checkEmailBox}>
+              <h2 style={styles.sectionTitle}>確認メールを送信しました</h2>
+              <p style={styles.termsText}>
+                <strong>{email}</strong> 宛に本登録用の確認メールをお送りしました。
+                メール内のリンクをクリックすると本登録が完了し、自動でログインします。
+              </p>
+              <button
+                type="button"
+                onClick={() => setAuthStep('login')}
+                style={{ ...styles.outlineBtn, marginTop: 12 }}
+              >
+                ログイン画面へ戻る
+              </button>
+            </div>
+          )}
+
+          {authStep === 'login' && (
+            <form onSubmit={handleLogin}>
+              <div style={{ marginBottom: 14 }}>
+                <label style={styles.label}>メールアドレス</label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  style={styles.input}
+                  required
+                />
+              </div>
+              <div style={{ marginBottom: 18 }}>
+                <label style={styles.label}>パスワード</label>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  style={styles.input}
+                  required
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={submitting}
+                style={{ ...styles.primaryBtn, width: '100%' }}
+              >
+                {submitting ? 'ログイン中...' : 'ログインする'}
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const styles = {
+  page: {
+    minHeight: '100vh',
+    backgroundColor: '#f3f7f5',
+    padding: '0 0 32px',
+    fontFamily: '"Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif',
+    color: '#1e3932',
+  },
+  topBrandBar: {
+    backgroundColor: '#006241',
+    color: '#ffffff',
+    padding: '14px 16px',
+    marginBottom: 20,
+    boxShadow: '0 2px 8px rgba(0, 98, 65, 0.18)',
+  },
+  topBrandInner: {
+    maxWidth: 720,
+    margin: '0 auto',
+    display: 'flex',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+  },
+  topBrandName: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    letterSpacing: '0.08em',
+  },
+  topBrandSub: {
+    fontSize: 12,
+    color: '#d4e9e2',
+    fontWeight: 'bold',
+  },
+  container: {
+    maxWidth: 720,
+    margin: '0 auto',
+    padding: '0 16px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 16,
+  },
+  card: {
+    backgroundColor: '#ffffff',
+    borderRadius: 14,
+    padding: 24,
+    border: '1px solid #d4e9e2',
+    boxShadow: '0 2px 10px rgba(30, 57, 50, 0.06)',
+  },
+  headerCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 14,
+    padding: 20,
+    borderTop: '4px solid #006241',
+    borderLeft: '1px solid #d4e9e2',
+    borderRight: '1px solid #d4e9e2',
+    borderBottom: '1px solid #d4e9e2',
+    boxShadow: '0 2px 10px rgba(30, 57, 50, 0.06)',
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+  },
+  topRow: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 12,
+    marginBottom: 16,
+  },
+  kicker: {
+    fontSize: 12,
+    color: '#00754a',
+    fontWeight: 'bold',
+    margin: '0 0 4px',
+  },
+  brandTitle: {
+    fontSize: 22,
+    margin: 0,
+    color: '#1e3932',
+  },
+  title: {
+    fontSize: 22,
+    margin: '4px 0',
+    color: '#1e3932',
+  },
+  subText: {
+    fontSize: 13,
+    color: '#4f6861',
+    margin: 0,
+  },
+  badge: {
+    display: 'inline-block',
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: '#006241',
+    backgroundColor: '#d4e9e2',
+    padding: '3px 12px',
+    borderRadius: 999,
+  },
+  sectionTitle: {
+    fontSize: 17,
+    margin: '0 0 12px',
+    color: '#1e3932',
+  },
+  subTitle: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    margin: '0 0 8px',
+    color: '#1e3932',
+  },
+  label: {
+    display: 'block',
+    fontSize: 13,
+    fontWeight: 'bold',
+    marginBottom: 6,
+    color: '#1e3932',
+  },
+  input: {
+    width: '100%',
+    padding: '10px 12px',
+    borderRadius: 8,
+    border: '1px solid #b8d3c9',
+    fontSize: 14,
+    boxSizing: 'border-box',
+    backgroundColor: '#ffffff',
+    color: '#1e3932',
+  },
+  formGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+    gap: 14,
+  },
+  primaryBtn: {
+    backgroundColor: '#006241',
+    color: '#ffffff',
+    border: 'none',
+    borderRadius: 999,
+    padding: '12px 20px',
+    fontSize: 14,
+    fontWeight: 'bold',
+    cursor: 'pointer',
+  },
+  outlineBtn: {
+    backgroundColor: '#ffffff',
+    color: '#006241',
+    border: '1px solid #006241',
+    borderRadius: 999,
+    padding: '8px 16px',
+    fontSize: 13,
+    fontWeight: 'bold',
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+  },
+  linkBtn: {
+    background: 'none',
+    border: 'none',
+    color: '#006241',
+    textDecoration: 'underline',
+    fontSize: 13,
+    fontWeight: 'bold',
+    cursor: 'pointer',
+  },
+  roleTabs: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  roleTab: {
+    flex: 1,
+    minWidth: 160,
+    padding: '10px 12px',
+    borderRadius: 8,
+    border: '1px solid #b8d3c9',
+    backgroundColor: '#f7faf9',
+    color: '#1e3932',
+    fontSize: 13,
+    cursor: 'pointer',
+  },
+  roleTabActive: {
+    flex: 1,
+    minWidth: 160,
+    padding: '10px 12px',
+    borderRadius: 8,
+    border: '2px solid #006241',
+    backgroundColor: '#d4e9e2',
+    color: '#006241',
+    fontWeight: 'bold',
+    fontSize: 13,
+    cursor: 'pointer',
+  },
+  termsBox: {
+    maxHeight: 210,
+    overflowY: 'auto',
+    border: '1px solid #cbe0d8',
+    borderRadius: 8,
+    padding: 14,
+    backgroundColor: '#f9fcfa',
+    fontSize: 13,
+  },
+  termsText: {
+    margin: '4px 0 0',
+    lineHeight: 1.6,
+    color: '#2c4740',
+  },
+  checkboxRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+    fontSize: 13,
+    fontWeight: 'bold',
+    color: '#1e3932',
+    cursor: 'pointer',
+  },
+  selectedRoleBar: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#d4e9e2',
+    color: '#1e3932',
+    padding: '10px 14px',
+    borderRadius: 8,
+    fontSize: 13,
+    marginBottom: 16,
+  },
+  errorBox: {
+    backgroundColor: '#fdecea',
+    color: '#b42318',
+    padding: '10px 14px',
+    borderRadius: 8,
+    fontSize: 13,
+    marginBottom: 14,
+  },
+  successBox: {
+    backgroundColor: '#d4e9e2',
+    color: '#006241',
+    fontWeight: 'bold',
+    padding: '10px 14px',
+    borderRadius: 8,
+    fontSize: 13,
+    marginBottom: 14,
+  },
+  checkEmailBox: {
+    backgroundColor: '#f9fcfa',
+    border: '1px solid #cbe0d8',
+    borderRadius: 10,
+    padding: 18,
+  },
+  list: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 8,
+  },
+  listItem: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: '10px 12px',
+    backgroundColor: '#f7faf9',
+    border: '1px solid #e1ede8',
+    borderRadius: 8,
+    fontSize: 14,
+  },
+  statusTag: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    padding: '2px 10px',
+    borderRadius: 999,
+    backgroundColor: '#d4e9e2',
+    color: '#006241',
+  },
+  muted: {
+    color: '#5a736c',
+    fontSize: 13,
+    margin: 0,
+  },
+};
