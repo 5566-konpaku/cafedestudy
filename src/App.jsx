@@ -283,6 +283,53 @@ function formatPaymentStatusLabel(bk) {
   return statusMap[bk.paymentStatus] || `${methodLabel}・処理中`;
 }
 
+function getAssignedBookingsForTutor(bookings, currentUser, activeTutorProfile) {
+  if (!Array.isArray(bookings)) return [];
+
+  const candidateIds = new Set(
+    [
+      currentUser?.id,
+      currentUser?.tutor_id,
+      currentUser?.tutorId,
+      activeTutorProfile?.id,
+      activeTutorProfile?.tutor_id,
+    ]
+      .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+      .map((v) => String(v).trim())
+  );
+
+  const candidateNames = new Set(
+    [
+      currentUser?.fullName,
+      currentUser?.name,
+      currentUser?.tutorName,
+      currentUser?.tutor_name,
+      activeTutorProfile?.name,
+    ]
+      .filter((v) => typeof v === 'string' && v.trim() !== '')
+      .map((v) => v.trim())
+  );
+
+  if (candidateIds.size === 0 && candidateNames.size === 0) {
+    return [];
+  }
+
+  return bookings.filter((bk) => {
+    const bookingTutorId = bk?.tutor_id ?? bk?.tutorId ?? null;
+    const bookingTutorName = String(bk?.tutor_name ?? bk?.tutorName ?? '').trim();
+
+    if (bookingTutorId !== null && bookingTutorId !== undefined && String(bookingTutorId).trim() !== '') {
+      return candidateIds.has(String(bookingTutorId).trim());
+    }
+
+    if (bookingTutorName !== '') {
+      return candidateNames.has(bookingTutorName);
+    }
+
+    return false;
+  });
+}
+
 export default function App() {
   const [authMode, setAuthMode] = useState('login');
   const [registerStep, setRegisterStep] = useState('terms');
@@ -367,8 +414,7 @@ export default function App() {
     }))
   );
 
-  // 決済方法・処理中フラグ
-  const [paymentMethod, setPaymentMethod] = useState('card'); // 'card' | 'paypay'
+  const [paymentMethod, setPaymentMethod] = useState('card');
   const [paymentProcessing, setPaymentProcessing] = useState(false);
 
   const [newTutorName, setNewTutorName] = useState('');
@@ -848,7 +894,6 @@ export default function App() {
     showToast('ログアウトしました');
   };
 
-  // 受講生からの予約送信（カード仮決済 / PayPay即時決済 連携）
   const handleCreateBooking = async (e) => {
     e.preventDefault();
     if (timeStrToMinutes(studentEndTime) <= timeStrToMinutes(studentStartTime)) {
@@ -995,7 +1040,6 @@ export default function App() {
     );
   };
 
-  // 講師による承認・指導完了（本決済確定）・キャンセル（与信解放／PayPay返金）
   const handleUpdateBookingStatus = async (bookingId, nextStatus) => {
     const target = bookings.find((b) => b.id === bookingId);
     let nextPaymentStatus = target?.paymentStatus || 'authorized';
@@ -1405,7 +1449,7 @@ export default function App() {
                 <div className="space-y-4">
                   <div>
                     <label className="block text-xs font-bold text-[#1E3932] mb-2">
-                      1. 登録区分を選択してください
+1. 登録区分を選択してください
                     </label>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       {(ROLE_OPTIONS || []).map((role, idx) => {
@@ -1454,7 +1498,7 @@ export default function App() {
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="text-xs font-bold text-[#1E3932]">
-                        2. {activeRoleTitle} 利用規約（必ずスクロールしてご確認ください）
+2. {activeRoleTitle} 利用規約（必ずスクロールしてご確認ください）
                       </span>
                     </div>
                     <div className="h-48 overflow-y-auto rounded-2xl border border-[#CBD5E1] bg-[#F8FAFC] p-4 space-y-3 text-xs leading-relaxed text-[#1E3932]">
@@ -1713,7 +1757,7 @@ export default function App() {
           <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-5">
             <div className="flex items-center justify-between border-b border-[#D4E9E2] pb-3">
               <h2 className="text-base sm:text-lg font-black text-[#1E3932]">
-                1. 希望日時（カレンダー＆時刻プルダウン）・科目・エリアを指定
+1. 希望日時（カレンダー＆時刻プルダウン）・科目・エリアを指定
               </h2>
               <span className="text-xs font-bold text-[#00704A]">
                 希望時間：{currentQuote.durationHours}時間
@@ -2085,7 +2129,7 @@ export default function App() {
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[#D4E9E2] pb-3">
               <div>
                 <h2 className="text-base sm:text-lg font-black text-[#1E3932]">
-                  2. 条件・シフトが一致した講師を選択
+2. 条件・シフトが一致した講師を選択
                 </h2>
                 <p className="text-xs text-[#1E3932]/75 mt-0.5">
                   {formatDateJapanese(selectedDate)} {studentStartTime}〜{studentEndTime} ／{' '}
@@ -2184,10 +2228,9 @@ export default function App() {
             )}
           </section>
 
-          {/* 3. 決済方法選択（カード／PayPay）・要望メモ・リクエスト送信 */}
           <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-4">
             <h2 className="text-base sm:text-lg font-black text-[#1E3932]">
-              3. お支払い方法選択・指導リクエスト送信
+3. お支払い方法選択・指導リクエスト送信
             </h2>
 
             <div>
@@ -2330,9 +2373,15 @@ export default function App() {
   };
 
   const renderTutorDashboard = () => {
-    const activeTutorProfile = tutors[0];
+    const activeTutorProfile =
+      tutors.find(
+        (t) =>
+          (currentUser?.id && String(t.id) === String(currentUser.id)) ||
+          (currentUser?.fullName && String(t.name).trim() === String(currentUser.fullName).trim())
+      ) || tutors[0];
     const monthDays = getMonthDays(calYear, calMonth);
     const activeDateShifts = myTutorShifts[tutorShiftEditDate] || [];
+    const assignedBookings = getAssignedBookingsForTutor(bookings, currentUser, activeTutorProfile);
 
     return (
       <div className="space-y-6">
@@ -2340,7 +2389,7 @@ export default function App() {
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[#D4E9E2] pb-3">
             <div>
               <h2 className="text-base sm:text-lg font-black text-[#1E3932]">
-                1. カレンダー＆時刻プルダウンから指導可能シフトを登録
+1. カレンダー＆時刻プルダウンから指導可能シフトを登録
               </h2>
               <p className="text-xs text-[#1E3932]/70 mt-0.5">
                 平日夕方・土日に限らず、いつの日付・時間帯でも開始時刻と終了時刻を選んで登録できます
@@ -2530,7 +2579,7 @@ export default function App() {
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[#D4E9E2] pb-3">
             <div>
               <h2 className="text-base sm:text-lg font-black text-[#1E3932]">
-                2. 指導可能学年・授業科目・活動エリアの設定
+2. 指導可能学年・授業科目・活動エリアの設定
               </h2>
               <p className="text-xs text-[#1E3932]/70 mt-0.5">
                 チェックを入れた学年・科目・エリアの受講生リクエストにマッチング表示されます
@@ -2698,90 +2747,103 @@ export default function App() {
         </section>
 
         <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-4">
-          <h3 className="text-base sm:text-lg font-black text-[#1E3932]">
-            3. 受信した指導リクエスト・決済＆スケジュール管理
-          </h3>
-
-          <div className="space-y-3">
-            {bookings.map((bk) => (
-              <div
-                key={bk.id}
-                className="p-4 rounded-2xl border border-[#D4E9E2] bg-[#F8FAFC] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-              >
-                <div className="space-y-1 text-xs">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-black text-sm text-[#1E3932]">
-                      {formatDateJapanese(bk.date)} {bk.timeLabel}
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#1E3932] text-white font-bold">
-                      {bk.gradeLabel || '中学生'}・{bk.subject || '英語'}
-                    </span>
-                    <span className="font-extrabold text-[#00704A]">
-                      受取報酬：¥{(Number(bk.tutorPayout) || 3000).toLocaleString()}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-white border border-[#CBD5E1] text-[10px] font-bold">
-                      {formatPaymentStatusLabel(bk)}
-                    </span>
-                  </div>
-                  <p className="font-bold text-[#1E3932]">
-                    受講生：{bk.studentName} ／ 場所：{bk.placeLabel}
-                  </p>
-                  {bk.note && <p className="text-[#1E3932]/75">希望メモ：{bk.note}</p>}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {bk.status === 'pending' && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateBookingStatus(bk.id, 'confirmed')}
-                        className="px-3.5 py-2 rounded-full bg-[#00704A] text-white text-xs font-extrabold"
-                      >
-                        承認する
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateBookingStatus(bk.id, 'cancelled')}
-                        className="px-3.5 py-2 rounded-full border border-rose-300 text-rose-700 text-xs font-bold"
-                      >
-                        {bk.paymentMethod === 'paypay' ? '辞退（PayPay返金）' : '辞退（与信解除）'}
-                      </button>
-                    </>
-                  )}
-                  {bk.status === 'confirmed' && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateBookingStatus(bk.id, 'completed')}
-                        className="px-4 py-2 rounded-full bg-[#1E3932] text-white text-xs font-extrabold"
-                      >
-                        {bk.paymentMethod === 'paypay'
-                          ? '指導完了を報告（PayPay報酬確定）'
-                          : '指導完了を報告（カード本決済）'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateBookingStatus(bk.id, 'cancelled')}
-                        className="px-3 py-2 rounded-full border border-rose-300 text-rose-700 text-xs font-bold"
-                      >
-                        キャンセル
-                      </button>
-                    </>
-                  )}
-                  {bk.status === 'completed' && (
-                    <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold">
-                      完了・決済＆報酬確定済み
-                    </span>
-                  )}
-                  {bk.status === 'cancelled' && (
-                    <span className="px-3 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-bold">
-                      {bk.paymentMethod === 'paypay' ? 'キャンセル・PayPay返金済' : 'キャンセル・与信解除済'}
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-base sm:text-lg font-black text-[#1E3932]">
+3. 受信した指導リクエスト・決済＆スケジュール管理
+            </h3>
+            <span className="px-3 py-1 rounded-full bg-[#D4E9E2] text-[#1E3932] text-xs font-extrabold">
+              担当リクエスト：{assignedBookings.length}件
+            </span>
           </div>
+
+          {assignedBookings.length === 0 ? (
+            <p className="text-xs text-[#1E3932]/70 p-4 rounded-2xl bg-[#F8FAFC] border border-[#D4E9E2]">
+              現在、あなた（{currentUser?.fullName || activeTutorProfile?.name || '講師'}）宛ての指導リクエストはありません。
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {assignedBookings.map((bk) => (
+                <div
+                  key={bk.id}
+                  className="p-4 rounded-2xl border border-[#D4E9E2] bg-[#F8FAFC] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                >
+                  <div className="space-y-1 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-black text-sm text-[#1E3932]">
+                        {formatDateJapanese(bk.date)} {bk.timeLabel}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#1E3932] text-white font-bold">
+                        {bk.gradeLabel || '中学生'}・{bk.subject || '英語'}
+                      </span>
+                      <span className="font-extrabold text-[#00704A]">
+                        受取報酬：¥{(Number(bk.tutorPayout) || 3000).toLocaleString()}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-[#CBD5E1] text-[10px] font-bold">
+                        {formatPaymentStatusLabel(bk)}
+                      </span>
+                    </div>
+                    <p className="font-bold text-[#1E3932]">
+                      受講生：{bk.studentName} ／ 場所：{bk.placeLabel}
+                    </p>
+                    {bk.note && <p className="text-[#1E3932]/75">希望メモ：{bk.note}</p>}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {bk.status === 'pending' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateBookingStatus(bk.id, 'confirmed')}
+                          className="px-3.5 py-2 rounded-full bg-[#00704A] text-white text-xs font-extrabold"
+                        >
+                          承認する
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateBookingStatus(bk.id, 'cancelled')}
+                          className="px-3.5 py-2 rounded-full border border-rose-300 text-rose-700 text-xs font-bold"
+                        >
+                          {bk.paymentMethod === 'paypay' ? '辞退（PayPay返金）' : '辞退（与信解除）'}
+                        </button>
+                      </>
+                    )}
+                    {bk.status === 'confirmed' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateBookingStatus(bk.id, 'completed')}
+                          className="px-4 py-2 rounded-full bg-[#1E3932] text-white text-xs font-extrabold"
+                        >
+                          {bk.paymentMethod === 'paypay'
+                            ? '指導完了を報告（PayPay報酬確定）'
+                            : '指導完了を報告（カード本決済）'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateBookingStatus(bk.id, 'cancelled')}
+                          className="px-3 py-2 rounded-full border border-rose-300 text-rose-700 text-xs font-bold"
+                        >
+                          キャンセル
+                        </button>
+                      </>
+                    )}
+                    {bk.status === 'completed' && (
+                      <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold">
+                        完了・決済＆報酬確定済み
+                      </span>
+                    )}
+                    {bk.status === 'cancelled' && (
+                      <span className="px-3 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-bold">
+                        {bk.paymentMethod === 'paypay'
+                          ? 'キャンセル・PayPay返金済'
+                          : 'キャンセル・与信解除済'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       </div>
     );
