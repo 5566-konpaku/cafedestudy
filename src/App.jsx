@@ -580,6 +580,63 @@ export default function App() {
     }
   }, [tutors]);
 
+  const ensureTutorProfileRegistered = (userObj) => {
+    if (!userObj || normalizeRoleKey(userObj.role) !== 'tutor') return;
+    const cleanName = String(userObj.fullName || '').trim();
+    if (!cleanName) return;
+    const normName = normalizePersonName(cleanName);
+    const areaList =
+      Array.isArray(userObj.areaIds) && userObj.areaIds.length > 0
+        ? userObj.areaIds
+        : userObj.areaId
+        ? [userObj.areaId]
+        : KUMAMOTO_PREFECTURE_AREAS.map((a) => a.id);
+
+    setTutors((prev) => {
+      const existingIdx = prev.findIndex(
+        (t) =>
+          (userObj.id && String(t.id) === String(userObj.id)) ||
+          normalizePersonName(t.name) === normName
+      );
+
+      if (existingIdx >= 0) {
+        const existing = prev[existingIdx];
+        const updatedTutor = {
+          ...existing,
+          id: existing.id || userObj.id || `tutor_${Date.now()}`,
+          name: cleanName,
+          activeAreas:
+            Array.isArray(existing.activeAreas) && existing.activeAreas.length > 0
+              ? existing.activeAreas
+              : areaList,
+          availableShifts:
+            existing.availableShifts && Object.keys(existing.availableShifts).length > 0
+              ? existing.availableShifts
+              : buildInitialTutorShifts(),
+        };
+        const next = [...prev];
+        next[existingIdx] = updatedTutor;
+        return next;
+      }
+
+      const newTutorEntry = {
+        id: userObj.id || `tutor_${Date.now()}`,
+        name: cleanName,
+        university: '熊本県内 指導講師（新規登録）',
+        hourlyRate: 1500,
+        hourlyRateElementary: 1200,
+        hourlyRateJuniorHigh: 1500,
+        hourlyRateHighSchool: 1800,
+        verified: false,
+        teachableGrades: ['elementary', 'junior_high', 'high_school'],
+        teachableSubjects: [...SUBJECT_OPTIONS],
+        activeAreas: areaList,
+        availableShifts: buildInitialTutorShifts(),
+      };
+      return [...prev, newTutorEntry];
+    });
+  };
+
   const fetchBookingsFromSupabase = async () => {
     if (!isSupabaseConfigured || !supabase) return;
     try {
@@ -625,17 +682,22 @@ export default function App() {
       if (user) {
         const meta = user.user_metadata || {};
         const roleKey = normalizeRoleKey(meta.role);
-        setCurrentUser({
+        const restoredUser = {
           id: user.id,
           email: user.email,
           role: roleKey,
           fullName: meta.full_name || user.email?.split('@')[0] || 'ゲストユーザー',
           furigana: meta.furigana || '',
           areaId: meta.area_id || KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami',
+          areaIds: Array.isArray(meta.area_ids) ? meta.area_ids : undefined,
           address: meta.address || '',
           phone: meta.phone || '',
           website: meta.website || '',
-        });
+        };
+        setCurrentUser(restoredUser);
+        if (roleKey === 'tutor') {
+          ensureTutorProfileRegistered(restoredUser);
+        }
       }
     });
 
@@ -644,17 +706,22 @@ export default function App() {
       if (user) {
         const meta = user.user_metadata || {};
         const roleKey = normalizeRoleKey(meta.role);
-        setCurrentUser({
+        const restoredUser = {
           id: user.id,
           email: user.email,
           role: roleKey,
           fullName: meta.full_name || user.email?.split('@')[0] || 'ゲストユーザー',
           furigana: meta.furigana || '',
           areaId: meta.area_id || KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami',
+          areaIds: Array.isArray(meta.area_ids) ? meta.area_ids : undefined,
           address: meta.address || '',
           phone: meta.phone || '',
           website: meta.website || '',
-        });
+        };
+        setCurrentUser(restoredUser);
+        if (roleKey === 'tutor') {
+          ensureTutorProfileRegistered(restoredUser);
+        }
         fetchBookingsFromSupabase();
       }
     });
@@ -667,6 +734,9 @@ export default function App() {
 
   useEffect(() => {
     if (currentUser) {
+      if (normalizeRoleKey(currentUser.role) === 'tutor') {
+        ensureTutorProfileRegistered(currentUser);
+      }
       fetchBookingsFromSupabase();
     }
   }, [currentUser]);
@@ -859,28 +929,39 @@ export default function App() {
         });
         if (error) throw error;
         const meta = data.user?.user_metadata || {};
-        setCurrentUser({
+        const roleKey = normalizeRoleKey(meta.role);
+        const loggedInUser = {
           id: data.user.id,
           email: data.user.email,
-          role: normalizeRoleKey(meta.role),
-          fullName: meta.full_name || '登録ユーザー',
+          role: roleKey,
+          fullName: meta.full_name || user.email?.split('@')[0] || '登録ユーザー',
           furigana: meta.furigana || '',
           areaId: meta.area_id || KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami',
+          areaIds: Array.isArray(meta.area_ids) ? meta.area_ids : undefined,
           address: meta.address || '',
           phone: meta.phone || '',
           website: meta.website || '',
-        });
+        };
+        setCurrentUser(loggedInUser);
+        if (roleKey === 'tutor') {
+          ensureTutorProfileRegistered(loggedInUser);
+        }
         await fetchBookingsFromSupabase();
         showToast('ログインしました');
       } else {
-        setCurrentUser({
+        const demoUser = {
           id: `demo_${Date.now()}`,
           email: email.trim() || 'demo@cafedestudy.jp',
           role: activeRole,
           fullName: fullName.trim() || (activeRole === 'cafe' ? 'カフェ黒髪' : '熊本太郎'),
           furigana: furigana.trim() || 'くまもとたろう',
           areaId: selectedAreaIds[0] || KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami',
-        });
+          areaIds: selectedAreaIds,
+        };
+        setCurrentUser(demoUser);
+        if (activeRole === 'tutor') {
+          ensureTutorProfileRegistered(demoUser);
+        }
         showToast('デモモードでログインしました');
       }
     } catch (err) {
@@ -951,18 +1032,25 @@ export default function App() {
           registerPartnerCafeEntry(fullName.trim(), cafeAddress, cafePhone, cafeWebsite);
         }
 
+        const newUserObj = {
+          id: data?.session?.user?.id || data?.user?.id || `tutor_${Date.now()}`,
+          email: data?.session?.user?.email || data?.user?.email || email.trim(),
+          role: normalizedRole,
+          fullName: fullName.trim(),
+          furigana: furigana.trim(),
+          areaId: assignedAreaId,
+          areaIds: normalizedRole === 'cafe' ? [assignedAreaId] : selectedAreaIds,
+          address: cafeAddress.trim(),
+          phone: cafePhone.trim(),
+          website: cafeWebsite.trim(),
+        };
+
+        if (normalizedRole === 'tutor') {
+          ensureTutorProfileRegistered(newUserObj);
+        }
+
         if (data?.session?.user) {
-          setCurrentUser({
-            id: data.session.user.id,
-            email: data.session.user.email,
-            role: normalizedRole,
-            fullName: fullName.trim(),
-            furigana: furigana.trim(),
-            areaId: assignedAreaId,
-            address: cafeAddress.trim(),
-            phone: cafePhone.trim(),
-            website: cafeWebsite.trim(),
-          });
+          setCurrentUser(newUserObj);
           showToast('新規登録・ログインが完了しました');
         } else {
           setAuthNotice(
@@ -973,17 +1061,22 @@ export default function App() {
         if (normalizedRole === 'cafe') {
           registerPartnerCafeEntry(fullName.trim(), cafeAddress, cafePhone, cafeWebsite);
         }
-        setCurrentUser({
+        const demoRegisteredUser = {
           id: `demo_${Date.now()}`,
           email: email.trim(),
           role: normalizedRole,
           fullName: fullName.trim(),
           furigana: furigana.trim(),
           areaId: assignedAreaId,
+          areaIds: normalizedRole === 'cafe' ? [assignedAreaId] : selectedAreaIds,
           address: cafeAddress.trim(),
           phone: cafePhone.trim(),
           website: cafeWebsite.trim(),
-        });
+        };
+        if (normalizedRole === 'tutor') {
+          ensureTutorProfileRegistered(demoRegisteredUser);
+        }
+        setCurrentUser(demoRegisteredUser);
         showToast('新規登録が完了しました');
       }
     } catch (err) {
@@ -1269,8 +1362,9 @@ export default function App() {
       setTutors((tPrev) =>
         tPrev.map((t, i) => {
           const isMatch =
+            (currentUser?.id && String(t.id) === String(currentUser.id)) ||
             (normalizedCurrentName && normalizePersonName(t.name) === normalizedCurrentName) ||
-            (!normalizedCurrentName && i === 0);
+            (!currentUser?.id && !normalizedCurrentName && i === 0);
           return isMatch ? { ...t, availableShifts: updated } : t;
         })
       );
@@ -1295,8 +1389,9 @@ export default function App() {
       setTutors((tPrev) =>
         tPrev.map((t, i) => {
           const isMatch =
+            (currentUser?.id && String(t.id) === String(currentUser.id)) ||
             (normalizedCurrentName && normalizePersonName(t.name) === normalizedCurrentName) ||
-            (!normalizedCurrentName && i === 0);
+            (!currentUser?.id && !normalizedCurrentName && i === 0);
           return isMatch ? { ...t, availableShifts: updated } : t;
         })
       );
@@ -2860,9 +2955,10 @@ export default function App() {
               setTutors((prev) =>
                 prev.map((t, i) => {
                   const isMatch =
+                    (currentUser?.id && String(t.id) === String(currentUser.id)) ||
                     (normalizedCurrentName &&
                       normalizePersonName(t.name) === normalizedCurrentName) ||
-                    (!normalizedCurrentName && i === 0);
+                    (!currentUser?.id && !normalizedCurrentName && i === 0);
                   return isMatch
                     ? {
                         ...t,
@@ -2958,7 +3054,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => handleUpdateBookingStatus(bk.id, 'cancelled')}
-                          className="px-3 py-2 rounded-full border border-rose-300 text-rose-700 text-xs font-bold"
+                          className="px-3.5 py-2 rounded-full border border-rose-300 text-rose-700 text-xs font-bold"
                         >
                           キャンセル
                         </button>
