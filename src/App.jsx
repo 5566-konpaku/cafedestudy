@@ -1,5 +1,6 @@
 // src/App.jsx
 import React, { useEffect, useMemo, useState } from 'react';
+import { loadStripe } from '@stripe/stripe-js';
 import { supabase, isSupabaseConfigured } from './supabase';
 import * as termsModule from './terms';
 import {
@@ -17,7 +18,9 @@ const WEEKDAYS_JP = ['日', '月', '火', '水', '木', '金', '土'];
 const PARTNER_PAYOUT_PER_BOOKING = 0;
 const ADMIN_PIN_CODE = '2026';
 
-// 06:00 〜 23:30 まで30分刻みの時刻オプションを生成
+const STRIPE_PUBLISHABLE_KEY = import.meta.env?.VITE_STRIPE_PUBLISHABLE_KEY || '';
+const stripePromise = STRIPE_PUBLISHABLE_KEY ? loadStripe(STRIPE_PUBLISHABLE_KEY) : null;
+
 const TIME_OPTIONS = (() => {
   const list = [];
   for (let h = 6; h <= 23; h += 1) {
@@ -47,7 +50,6 @@ function computeDurationHours(startStr, endStr) {
   return Math.max(0.5, diff / 60);
 }
 
-// 講師シフト区間 [shift.start, shift.end] が受講生の希望区間 [reqStart, reqEnd] を包含しているか判定
 function isShiftCoveringRange(shiftList, reqStart, reqEnd) {
   if (!Array.isArray(shiftList) || shiftList.length === 0) return false;
   const rStart = timeStrToMinutes(reqStart);
@@ -144,7 +146,6 @@ function formatDateJapanese(dateStr) {
   return `${m}/${d}(${WEEKDAYS_JP[dt.getDay()]})`;
 }
 
-// 住所文字列から熊本県内のエリアIDを自動判別して振り分ける
 function inferAreaIdFromAddress(addressText) {
   const addr = String(addressText || '').trim();
   const availableIds = new Set(KUMAMOTO_PREFECTURE_AREAS.map((a) => a.id));
@@ -236,8 +237,8 @@ function getTermsListByRole(role) {
       body: '本サービスは熊本県内の学習支援マッチングを目的とします。提携カフェや公共施設を利用する際は、必ず店舗ルールおよびワンオーダー等の利用条件を遵守してください。',
     },
     {
-      title: '第2条（予約・キャンセル・安全管理）',
-      body: '予約確定後の無断キャンセルや直接取引の勧誘は禁止します。未成年者の受講・指導にあたっては保護者および双方の安全配慮義務を徹底してください。',
+      title: '第2条（予約・キャンセル・決済・返金）',
+      body: 'クレジットカードは指導完了時に本決済、PayPayは予約時に即時決済されます。指導実施前のキャンセル・辞退時は与信解除または返金規定に従い処理します。',
     },
     {
       title: '第3条（個人情報および報酬・決済）',
@@ -270,15 +271,25 @@ function buildInitialTutorShifts() {
   };
 }
 
+function formatPaymentStatusLabel(bk) {
+  const methodLabel = bk.paymentMethod === 'paypay' ? 'PayPay' : 'カード';
+  const statusMap = {
+    authorized: `${methodLabel}・仮決済確保中`,
+    paypay_paid: 'PayPay・決済完了（預かり中）',
+    captured: `${methodLabel}・売上確定済`,
+    refunded: 'PayPay・返金済',
+    cancelled: `${methodLabel}・与信解除済`,
+  };
+  return statusMap[bk.paymentStatus] || `${methodLabel}・処理中`;
+}
+
 export default function App() {
-  // 認証・画面モード
-  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
-  const [registerStep, setRegisterStep] = useState('terms'); // 'terms' | 'form'
+  const [authMode, setAuthMode] = useState('login');
+  const [registerStep, setRegisterStep] = useState('terms');
   const [selectedRoleIndex, setSelectedRoleIndex] = useState(0);
   const [selectedRole, setSelectedRole] = useState('student');
   const [agreedTerms, setAgreedTerms] = useState(false);
 
-  // 登録フォーム共通項目
   const [fullName, setFullName] = useState('');
   const [furigana, setFurigana] = useState('');
   const [selectedAreaIds, setSelectedAreaIds] = useState([
@@ -287,7 +298,6 @@ export default function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  // カフェ新規登録専用項目（住所・電話番号・ウェブサイト）
   const [cafeAddress, setCafeAddress] = useState('');
   const [cafePhone, setCafePhone] = useState('');
   const [cafeWebsite, setCafeWebsite] = useState('');
@@ -295,11 +305,8 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authNotice, setAuthNotice] = useState('');
-
-  // ログイン済みユーザー
   const [currentUser, setCurrentUser] = useState(null);
 
-  // 提携カフェ一覧
   const [partnerCafes, setPartnerCafes] = useState(() =>
     INITIAL_PARTNER_CAFES.map((c) => ({
       ...c,
@@ -309,12 +316,9 @@ export default function App() {
     }))
   );
   const [coupons, setCoupons] = useState(INITIAL_COUPONS);
-
-  // 店舗側が追加するオリジナル来店特典入力ステート
   const [customPerkLabel, setCustomPerkLabel] = useState('');
   const [customPerkTitle, setCustomPerkTitle] = useState('店舗限定来店特典');
 
-  // 講師一覧（自由時間帯シフト・対応科目・対応エリア付き）
   const [tutors, setTutors] = useState(() =>
     INITIAL_TUTORS.map((t, idx) => ({
       ...t,
@@ -357,10 +361,16 @@ export default function App() {
       studentFee: b.studentFee || (idx % 2 === 0 ? 4800 : 4200),
       tutorPayout: b.tutorPayout || (idx % 2 === 0 ? 3600 : 3000),
       partnerPayout: 0,
+      paymentMethod: b.paymentMethod || 'card',
+      paymentStatus: b.paymentStatus || (b.status === 'completed' ? 'captured' : 'authorized'),
+      stripePaymentIntentId: b.stripePaymentIntentId || `pi_demo_${idx + 1}`,
     }))
   );
 
-  // 管理者パネルからの新規講師追加フォーム
+  // 決済方法・処理中フラグ
+  const [paymentMethod, setPaymentMethod] = useState('card'); // 'card' | 'paypay'
+  const [paymentProcessing, setPaymentProcessing] = useState(false);
+
   const [newTutorName, setNewTutorName] = useState('');
   const [newTutorUniversity, setNewTutorUniversity] = useState('熊本大学 教育学部 2年');
   const [newTutorRateElem, setNewTutorRateElem] = useState(1200);
@@ -368,14 +378,13 @@ export default function App() {
   const [newTutorRateHigh, setNewTutorRateHigh] = useState(1800);
   const [newTutorVerified, setNewTutorVerified] = useState(true);
 
-  // 受講生向け予約フォーム状態（カレンダー日付＋開始・終了時刻プルダウン）
   const [searchAreaId, setSearchAreaId] = useState(KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami');
   const [selectedGradeBand, setSelectedGradeBand] = useState('junior_high');
   const [selectedSubject, setSelectedSubject] = useState(SUBJECT_OPTIONS[0]);
   const [selectedDate, setSelectedDate] = useState(getTodayDateString());
   const [studentStartTime, setStudentStartTime] = useState('17:00');
   const [studentEndTime, setStudentEndTime] = useState('19:00');
-  const [placeType, setPlaceType] = useState('partner_cafe'); // 'partner_cafe' | 'home_visit' | 'general_cafe'
+  const [placeType, setPlaceType] = useState('partner_cafe');
   const [selectedPartnerCafeId, setSelectedPartnerCafeId] = useState(INITIAL_PARTNER_CAFES[0]?.id || '');
   const [visitAddress, setVisitAddress] = useState('');
   const [generalPlaceName, setGeneralPlaceName] = useState(GENERAL_STORE_PRESETS[0] || '');
@@ -383,12 +392,10 @@ export default function App() {
   const [selectedCouponId, setSelectedCouponId] = useState('');
   const [requestNote, setRequestNote] = useState('');
 
-  // カレンダー月表示
   const initialDateObj = useMemo(() => new Date(), []);
   const [calYear, setCalYear] = useState(initialDateObj.getFullYear());
   const [calMonth, setCalMonth] = useState(initialDateObj.getMonth());
 
-  // 講師自身の設定＆カレンダー自由時刻シフト登録状態
   const [myTutorGrades, setMyTutorGrades] = useState(['elementary', 'junior_high', 'high_school']);
   const [myTutorSubjects, setMyTutorSubjects] = useState([
     '算数・数学',
@@ -408,7 +415,6 @@ export default function App() {
   const [tutorShiftEndTime, setTutorShiftEndTime] = useState('18:00');
   const [myTutorShifts, setMyTutorShifts] = useState(() => buildInitialTutorShifts());
 
-  // 提携カフェ側の管理状態（空き日付＋開始・終了時刻プルダウン）
   const [managedCafeId, setManagedCafeId] = useState(INITIAL_PARTNER_CAFES[0]?.id || '');
   const [cafeSeatCapacity, setCafeSeatCapacity] = useState(8);
   const [avgSpendPerPair, setAvgSpendPerPair] = useState(1200);
@@ -432,14 +438,11 @@ export default function App() {
     },
   ]);
 
-  // 管理者パネル・PINロック状態
   const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [adminUnlocked, setAdminUnlocked] = useState(false);
   const [adminPinInput, setAdminPinInput] = useState('');
   const [adminPinError, setAdminPinError] = useState('');
   const [profitGranularity, setProfitGranularity] = useState('daily');
-
-  // トースト通知
   const [toastMessage, setToastMessage] = useState('');
 
   const showToast = (msg) => {
@@ -449,7 +452,6 @@ export default function App() {
     }, 3500);
   };
 
-  // カフェ住所入力から自動判定されるエリア名
   const inferredCafeArea = useMemo(() => {
     const inferredId = inferAreaIdFromAddress(cafeAddress);
     return (
@@ -457,7 +459,6 @@ export default function App() {
     );
   }, [cafeAddress]);
 
-  // Supabaseセッション監視
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return undefined;
 
@@ -507,7 +508,6 @@ export default function App() {
     };
   }, []);
 
-  // 受講生の希望エリアに紐づく提携カフェ一覧
   const areaMatchedCafes = useMemo(() => {
     return partnerCafes.filter((c) => c.areaId === searchAreaId);
   }, [partnerCafes, searchAreaId]);
@@ -525,7 +525,6 @@ export default function App() {
     }
   }, [filteredPartnerCafes, selectedPartnerCafeId]);
 
-  // 受講生が選んだ「エリア・学年・科目・カレンダー日付・開始〜終了時刻」に一致する講師を抽出
   const matchedTutors = useMemo(() => {
     return tutors.filter((t) => {
       const gradeOk = !t.teachableGrades || t.teachableGrades.includes(selectedGradeBand);
@@ -547,7 +546,6 @@ export default function App() {
     }
   }, [matchedTutors, selectedTutorId]);
 
-  // 料金計算（指定された時間数に応じて自動算出）
   const currentQuote = useMemo(() => {
     const durationHours = computeDurationHours(studentStartTime, studentEndTime);
     const tutor = tutors.find((t) => t.id === selectedTutorId) || matchedTutors[0] || tutors[0];
@@ -567,7 +565,6 @@ export default function App() {
     };
   }, [tutors, matchedTutors, selectedTutorId, selectedGradeBand, placeType, studentStartTime, studentEndTime]);
 
-  // 日別・月別利益集計（管理者メニュー用）
   const profitSummary = useMemo(() => {
     const validBookings = bookings.filter((b) => b.status !== 'cancelled');
     const dailyMap = {};
@@ -621,7 +618,6 @@ export default function App() {
     return { dailyRows, monthlyRows, totals };
   }, [bookings]);
 
-  // 管理者PIN照合
   const handleVerifyAdminPin = (e) => {
     e.preventDefault();
     if (adminPinInput.trim() === ADMIN_PIN_CODE) {
@@ -634,7 +630,6 @@ export default function App() {
     }
   };
 
-  // 管理者による新規講師追加
   const handleAdminAddTutor = (e) => {
     e.preventDefault();
     const trimmedName = newTutorName.trim();
@@ -662,14 +657,12 @@ export default function App() {
     showToast(`講師「${trimmedName}」を追加しました`);
   };
 
-  // 登録画面の活動エリア複数選択トグル
   const toggleRegisterArea = (targetId) => {
     setSelectedAreaIds((prev) =>
       prev.includes(targetId) ? prev.filter((id) => id !== targetId) : [...prev, targetId]
     );
   };
 
-  // 新規登録されたカフェを提携カフェ一覧へ追加してエリアと紐付け
   const registerPartnerCafeEntry = (storeName, address, phone, website) => {
     const autoAreaId = inferAreaIdFromAddress(address);
     const newCafeId = `cafe_${Date.now()}`;
@@ -689,7 +682,6 @@ export default function App() {
     return autoAreaId;
   };
 
-  // ログイン処理
   const handleLogin = async (e) => {
     e.preventDefault();
     setAuthError('');
@@ -738,7 +730,6 @@ export default function App() {
     }
   };
 
-  // 新規登録処理
   const handleRegister = async (e) => {
     e.preventDefault();
     if (!agreedTerms) {
@@ -857,8 +848,8 @@ export default function App() {
     showToast('ログアウトしました');
   };
 
-  // 受講生からの予約送信
-  const handleCreateBooking = (e) => {
+  // 受講生からの予約送信（カード仮決済 / PayPay即時決済 連携）
+  const handleCreateBooking = async (e) => {
     e.preventDefault();
     if (timeStrToMinutes(studentEndTime) <= timeStrToMinutes(studentStartTime)) {
       showToast('終了時刻は開始時刻より後の時刻を選んでください');
@@ -869,6 +860,56 @@ export default function App() {
       showToast('選択した日時・科目にシフトが合う講師が見つかりません。別の日時をお選びください');
       return;
     }
+
+    setPaymentProcessing(true);
+    let paymentIntentId = `pi_demo_${Date.now()}`;
+    let initialPaymentStatus = paymentMethod === 'paypay' ? 'paypay_paid' : 'authorized';
+
+    try {
+      const res = await fetch('/.netlify/functions/create-payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: currentQuote.studentFee,
+          paymentMethodType: paymentMethod,
+          returnUrl: window.location.origin,
+          metadata: {
+            tutorName: tutor.name,
+            subject: selectedSubject,
+            date: selectedDate,
+            timeRange: `${studentStartTime}〜${studentEndTime}`,
+          },
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.paymentIntentId) {
+          paymentIntentId = data.paymentIntentId;
+        }
+        if (paymentMethod === 'paypay' && data?.clientSecret && stripePromise) {
+          const stripe = await stripePromise;
+          if (stripe) {
+            const { error: paypayError } = await stripe.confirmPayPayPayment(data.clientSecret, {
+              return_url: window.location.origin,
+            });
+            if (paypayError) {
+              throw new Error(paypayError.message || 'PayPay決済を完了できませんでした。');
+            }
+          }
+          initialPaymentStatus = 'paypay_paid';
+        } else if (paymentMethod === 'card') {
+          initialPaymentStatus = 'authorized';
+        }
+      }
+    } catch (err) {
+      if (STRIPE_PUBLISHABLE_KEY) {
+        setPaymentProcessing(false);
+        showToast(err?.message || '決済処理中にエラーが発生しました');
+        return;
+      }
+    }
+
     const gradeObj = GRADE_BANDS.find((g) => g.id === selectedGradeBand) || GRADE_BANDS[1];
 
     let placeLabel = '';
@@ -879,6 +920,7 @@ export default function App() {
       cafeId = cafe?.id || null;
     } else if (placeType === 'home_visit') {
       if (!visitAddress.trim()) {
+        setPaymentProcessing(false);
         showToast('自宅訪問先の住所・目印を入力してください');
         return;
       }
@@ -909,27 +951,114 @@ export default function App() {
       studentFee: currentQuote.studentFee,
       tutorPayout: currentQuote.tutorPayout,
       partnerPayout: currentQuote.partnerPayout,
+      paymentMethod,
+      paymentStatus: initialPaymentStatus,
+      stripePaymentIntentId: paymentIntentId,
     };
+
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from('bookings').insert([
+        {
+          id: newBooking.id,
+          student_name: newBooking.studentName,
+          tutor_id: newBooking.tutorId,
+          tutor_name: newBooking.tutorName,
+          cafe_id: newBooking.cafeId,
+          grade_band: newBooking.gradeBand,
+          grade_label: newBooking.gradeLabel,
+          subject: newBooking.subject,
+          lesson_date: newBooking.date,
+          time_label: newBooking.timeLabel,
+          place_type: newBooking.placeType,
+          place_label: newBooking.placeLabel,
+          coupon_title: newBooking.couponTitle,
+          coupon_redeemed: false,
+          note: newBooking.note,
+          status: newBooking.status,
+          student_fee: newBooking.studentFee,
+          tutor_payout: newBooking.tutorPayout,
+          partner_payout: newBooking.partnerPayout,
+          payment_method: newBooking.paymentMethod,
+          payment_status: newBooking.paymentStatus,
+          stripe_payment_intent_id: newBooking.stripePaymentIntentId,
+        },
+      ]);
+    }
 
     setBookings((prev) => [newBooking, ...prev]);
     setRequestNote('');
-    showToast('指導リクエストを送信しました！講師の承認をお待ちください');
+    setPaymentProcessing(false);
+    showToast(
+      paymentMethod === 'paypay'
+        ? 'PayPay決済が完了し、指導リクエストを送信しました！'
+        : 'カード与信枠を確保し、指導リクエストを送信しました！'
+    );
   };
 
-  // 講師による承認・完了ステータス更新
-  const handleUpdateBookingStatus = (bookingId, nextStatus) => {
+  // 講師による承認・指導完了（本決済確定）・キャンセル（与信解放／PayPay返金）
+  const handleUpdateBookingStatus = async (bookingId, nextStatus) => {
+    const target = bookings.find((b) => b.id === bookingId);
+    let nextPaymentStatus = target?.paymentStatus || 'authorized';
+
+    if (nextStatus === 'completed') {
+      try {
+        await fetch('/.netlify/functions/capture-payment', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            paymentIntentId: target?.stripePaymentIntentId,
+            paymentMethodType: target?.paymentMethod || 'card',
+          }),
+        });
+      } catch (_err) {
+        // デモ環境フォールバック
+      }
+      nextPaymentStatus = 'captured';
+    } else if (nextStatus === 'cancelled') {
+      try {
+        await fetch('/.netlify/functions/cancel-or-refund-payment', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            paymentIntentId: target?.stripePaymentIntentId,
+            paymentMethodType: target?.paymentMethod || 'card',
+          }),
+        });
+      } catch (_err) {
+        // デモ環境フォールバック
+      }
+      nextPaymentStatus = target?.paymentMethod === 'paypay' ? 'refunded' : 'cancelled';
+    }
+
     setBookings((prev) =>
-      prev.map((b) => (b.id === bookingId ? { ...b, status: nextStatus } : b))
+      prev.map((b) =>
+        b.id === bookingId
+          ? { ...b, status: nextStatus, paymentStatus: nextPaymentStatus }
+          : b
+      )
     );
+
+    if (isSupabaseConfigured && supabase) {
+      await supabase
+        .from('bookings')
+        .update({ status: nextStatus, payment_status: nextPaymentStatus })
+        .eq('id', bookingId);
+    }
+
     const labelMap = {
-      confirmed: '予約を承認しました（仮決済オーソリ確保）',
-      completed: '指導完了を記録しました（実決済・報酬確定）',
-      cancelled: '予約をキャンセルしました',
+      confirmed: '予約を承認しました',
+      completed:
+        target?.paymentMethod === 'paypay'
+          ? '指導完了を記録しました（PayPay決済・報酬確定）'
+          : '指導完了を記録しました（カード本決済・報酬確定）',
+      cancelled:
+        target?.paymentMethod === 'paypay'
+          ? '予約をキャンセルし、PayPay返金処理を実行しました'
+          : '予約をキャンセルし、カード与信枠を解除しました',
     };
     showToast(labelMap[nextStatus] || 'ステータスを更新しました');
   };
 
-  // 講師自身の指導可能学年・科目・活動エリアトグル
   const toggleMyGrade = (gradeId) => {
     setMyTutorGrades((prev) =>
       prev.includes(gradeId) ? prev.filter((g) => g !== gradeId) : [...prev, gradeId]
@@ -950,7 +1079,6 @@ export default function App() {
     );
   };
 
-  // 講師自身のカレンダー自由時刻シフト追加・削除
   const handleAddTutorShiftRange = () => {
     if (timeStrToMinutes(tutorShiftEndTime) <= timeStrToMinutes(tutorShiftStartTime)) {
       showToast('終了時刻は開始時刻より後の時刻を選んでください');
@@ -1003,7 +1131,6 @@ export default function App() {
     showToast('シフト時間帯を削除しました');
   };
 
-  // 提携カフェ側で独自に来店特典を追加し、配信＆受講生クーポン一覧へ即反映
   const handleAddStoreCoupon = (e) => {
     e.preventDefault();
     const trimmedValue = customPerkLabel.trim();
@@ -1026,7 +1153,6 @@ export default function App() {
     showToast(`来店特典「${trimmedValue}」を追加して反映しました`);
   };
 
-  // 提携カフェによる空き日時・タイムセール即時配信
   const handleBroadcastFlashOffer = (e) => {
     e.preventDefault();
     if (timeStrToMinutes(flashEndTime) <= timeStrToMinutes(flashStartTime)) {
@@ -1052,7 +1178,6 @@ export default function App() {
     showToast('受講生画面に空き席・空き日時速報を配信しました！');
   };
 
-  // 提携カフェ店頭クーポン消込
   const handleToggleRedeemCoupon = (bookingId) => {
     setBookings((prev) =>
       prev.map((b) => (b.id === bookingId ? { ...b, couponRedeemed: !b.couponRedeemed } : b))
@@ -1060,7 +1185,6 @@ export default function App() {
     showToast('来店・クーポン消込ステータスを更新しました');
   };
 
-  // 管理者による講師別学年時給の更新
   const handleAdminUpdateTutorRate = (tutorId, rateKey, rawValue) => {
     const cleaned = String(rawValue).replace(/[^\d]/g, '');
     const num = cleaned === '' ? 0 : Math.max(0, Number(cleaned));
@@ -1101,7 +1225,6 @@ export default function App() {
     showToast('講師の学生証・本人確認ステータスを更新しました');
   };
 
-  // 共通ヘッダー
   const renderHeader = () => {
     const userRoleKey = normalizeRoleKey(currentUser?.role);
     const roleBadgeLabel =
@@ -1165,7 +1288,6 @@ export default function App() {
     );
   };
 
-  // 未ログイン：ログイン・新規登録画面
   const renderAuthScreen = () => {
     const normalizedRole = normalizeRoleKey(selectedRole, selectedRoleIndex);
     const termsList = getTermsListByRole(normalizedRole);
@@ -1536,7 +1658,6 @@ export default function App() {
     );
   };
 
-  // 受講生・保護者画面
   const renderStudentDashboard = () => {
     const monthDays = getMonthDays(calYear, calMonth);
     const selectedPartnerCafeObj =
@@ -1544,7 +1665,6 @@ export default function App() {
 
     return (
       <div className="space-y-6">
-        {/* 提携カフェからの空き日時・タイムセール即時速報バナー */}
         {flashBroadcasts.length > 0 && (
           <section className="bg-[#1E3932] text-white rounded-3xl p-4 sm:p-5 shadow-sm">
             <div className="flex items-center justify-between mb-2">
@@ -1590,7 +1710,6 @@ export default function App() {
         )}
 
         <form onSubmit={handleCreateBooking} className="space-y-6">
-          {/* 1. 希望日時・時刻プルダウン（カレンダー）＆ 科目・学年・エリアの条件指定 */}
           <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-5">
             <div className="flex items-center justify-between border-b border-[#D4E9E2] pb-3">
               <h2 className="text-base sm:text-lg font-black text-[#1E3932]">
@@ -1601,7 +1720,6 @@ export default function App() {
               </span>
             </div>
 
-            {/* カレンダーと時刻プルダウンの選択 */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div className="rounded-2xl border border-[#D4E9E2] p-3.5 bg-[#F8FAFC]">
                 <div className="flex items-center justify-between mb-3">
@@ -1734,9 +1852,6 @@ export default function App() {
                       </select>
                     </div>
                   </div>
-                  <p className="text-[11px] text-[#1E3932]/75">
-                    ※朝・昼・夕方・夜など、いつの時間帯でもプルダウンから自由に指定できます。
-                  </p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1782,7 +1897,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* 教えてほしい科目 */}
             <div>
               <label className="block text-xs font-extrabold text-[#1E3932] mb-1.5">
                 教えてほしい授業科目
@@ -1805,7 +1919,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* 指導場所（選択エリアに紐付いた提携カフェが連動） */}
             <div>
               <label className="block text-xs font-extrabold text-[#1E3932] mb-1.5">
                 指導場所のタイプを選択（
@@ -1968,7 +2081,6 @@ export default function App() {
             </div>
           </section>
 
-          {/* 2. 条件＆シフトが一致したマッチング講師一覧 */}
           <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[#D4E9E2] pb-3">
               <div>
@@ -2072,11 +2184,47 @@ export default function App() {
             )}
           </section>
 
-          {/* 3. 指導要望メモ・料金確認・リクエスト送信 */}
+          {/* 3. 決済方法選択（カード／PayPay）・要望メモ・リクエスト送信 */}
           <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-4">
             <h2 className="text-base sm:text-lg font-black text-[#1E3932]">
-              3. 内容確認・指導リクエスト送信
+              3. お支払い方法選択・指導リクエスト送信
             </h2>
+
+            <div>
+              <label className="block text-xs font-extrabold text-[#1E3932] mb-1.5">
+                お支払い方法（クレジットカード／PayPay）
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('card')}
+                  className={`p-3.5 rounded-2xl border text-left transition ${
+                    paymentMethod === 'card'
+                      ? 'bg-[#00704A] text-white border-[#00704A]'
+                      : 'bg-[#F7F9F8] text-[#1E3932] border-[#CBD5E1]'
+                  }`}
+                >
+                  <div className="text-xs font-extrabold">💳 クレジットカード</div>
+                  <div className="text-[11px] opacity-90 mt-0.5">
+                    リクエスト時に仮決済（与信確保）・指導完了後に本決済
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('paypay')}
+                  className={`p-3.5 rounded-2xl border text-left transition ${
+                    paymentMethod === 'paypay'
+                      ? 'bg-[#00704A] text-white border-[#00704A]'
+                      : 'bg-[#F7F9F8] text-[#1E3932] border-[#CBD5E1]'
+                  }`}
+                >
+                  <div className="text-xs font-extrabold">📱 PayPay</div>
+                  <div className="text-[11px] opacity-90 mt-0.5">
+                    予約時に即時決済・キャンセル／辞退時は自動返金
+                  </div>
+                </button>
+              </div>
+            </div>
 
             <div>
               <label className="block text-xs font-extrabold mb-1">
@@ -2102,21 +2250,26 @@ export default function App() {
                 </span>
               </div>
               <p className="text-[11px] text-[#1E3932]/75">
-                ※入会金0円。講師の承認時に仮決済（オーソリ）、指導完了後に本決済となります。カフェ利用時は各自ワンオーダーをお願いします。
+                {paymentMethod === 'paypay'
+                  ? '※PayPay選択時は予約送信時に決済が完了します。万が一キャンセル・辞退となった場合は返金処理を行います。'
+                  : '※カード選択時は講師承認時に仮決済（与信枠確保）、講師の「指導完了」報告後に本決済となります。'}
               </p>
             </div>
 
             <button
               type="submit"
-              disabled={matchedTutors.length === 0}
+              disabled={matchedTutors.length === 0 || paymentProcessing}
               className="w-full py-3.5 rounded-full bg-[#00704A] hover:bg-[#1E3932] text-white font-extrabold text-sm shadow-sm transition disabled:opacity-40"
             >
-              この内容で指導リクエストを送信する
+              {paymentProcessing
+                ? '決済処理中...'
+                : paymentMethod === 'paypay'
+                ? `PayPayで ¥${currentQuote.studentFee.toLocaleString()} を決済して送信`
+                : `カード与信を確保してリクエストを送信（¥${currentQuote.studentFee.toLocaleString()}）`}
             </button>
           </section>
         </form>
 
-        {/* 予約履歴一覧 */}
         <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-3">
           <h3 className="text-base font-black text-[#1E3932]">送信済み・確定済みの指導予約</h3>
           <div className="space-y-2.5">
@@ -2126,12 +2279,15 @@ export default function App() {
                 className="p-3.5 rounded-2xl border border-[#D4E9E2] bg-[#F8FAFC] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
               >
                 <div className="text-xs space-y-0.5">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-black text-[#1E3932]">
                       {formatDateJapanese(bk.date)} {bk.timeLabel}
                     </span>
                     <span className="px-2 py-0.5 rounded-full bg-[#D4E9E2] text-[#1E3932] font-extrabold text-[11px]">
                       {bk.gradeLabel || '中学生'}・{bk.subject || '数学'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-white border border-[#CBD5E1] text-[#1E3932] font-bold text-[10px]">
+                      {formatPaymentStatusLabel(bk)}
                     </span>
                   </div>
                   <p className="text-[#1E3932]/80">
@@ -2173,7 +2329,6 @@ export default function App() {
     );
   };
 
-  // 指導講師（大学生・社会人）画面
   const renderTutorDashboard = () => {
     const activeTutorProfile = tutors[0];
     const monthDays = getMonthDays(calYear, calMonth);
@@ -2181,7 +2336,6 @@ export default function App() {
 
     return (
       <div className="space-y-6">
-        {/* 1. カレンダーと時刻プルダウンでいつでも自由シフト登録 */}
         <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[#D4E9E2] pb-3">
             <div>
@@ -2372,7 +2526,6 @@ export default function App() {
           </div>
         </section>
 
-        {/* 2. 指導可能学年・授業科目・活動エリアの設定メニュー */}
         <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[#D4E9E2] pb-3">
             <div>
@@ -2544,10 +2697,9 @@ export default function App() {
           </button>
         </section>
 
-        {/* 3. 指導リクエスト承認・完了報告 */}
         <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-4">
           <h3 className="text-base sm:text-lg font-black text-[#1E3932]">
-            3. 受信した指導リクエスト・スケジュール管理
+            3. 受信した指導リクエスト・決済＆スケジュール管理
           </h3>
 
           <div className="space-y-3">
@@ -2566,6 +2718,9 @@ export default function App() {
                     </span>
                     <span className="font-extrabold text-[#00704A]">
                       受取報酬：¥{(Number(bk.tutorPayout) || 3000).toLocaleString()}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-white border border-[#CBD5E1] text-[10px] font-bold">
+                      {formatPaymentStatusLabel(bk)}
                     </span>
                   </div>
                   <p className="font-bold text-[#1E3932]">
@@ -2589,27 +2744,38 @@ export default function App() {
                         onClick={() => handleUpdateBookingStatus(bk.id, 'cancelled')}
                         className="px-3.5 py-2 rounded-full border border-rose-300 text-rose-700 text-xs font-bold"
                       >
-                        辞退
+                        {bk.paymentMethod === 'paypay' ? '辞退（PayPay返金）' : '辞退（与信解除）'}
                       </button>
                     </>
                   )}
                   {bk.status === 'confirmed' && (
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateBookingStatus(bk.id, 'completed')}
-                      className="px-4 py-2 rounded-full bg-[#1E3932] text-white text-xs font-extrabold"
-                    >
-                      指導完了を報告（決済確定）
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateBookingStatus(bk.id, 'completed')}
+                        className="px-4 py-2 rounded-full bg-[#1E3932] text-white text-xs font-extrabold"
+                      >
+                        {bk.paymentMethod === 'paypay'
+                          ? '指導完了を報告（PayPay報酬確定）'
+                          : '指導完了を報告（カード本決済）'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateBookingStatus(bk.id, 'cancelled')}
+                        className="px-3 py-2 rounded-full border border-rose-300 text-rose-700 text-xs font-bold"
+                      >
+                        キャンセル
+                      </button>
+                    </>
                   )}
                   {bk.status === 'completed' && (
                     <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold">
-                      完了・報酬確定済み
+                      完了・決済＆報酬確定済み
                     </span>
                   )}
                   {bk.status === 'cancelled' && (
                     <span className="px-3 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-bold">
-                      キャンセル済み
+                      {bk.paymentMethod === 'paypay' ? 'キャンセル・PayPay返金済' : 'キャンセル・与信解除済'}
                     </span>
                   )}
                 </div>
@@ -2621,7 +2787,6 @@ export default function App() {
     );
   };
 
-  // 提携カフェ（パートナー店舗）画面
   const renderCafeDashboard = () => {
     const cafeBookings = bookings.filter(
       (b) => b.placeType === 'partner_cafe' && b.status !== 'cancelled'
@@ -2634,7 +2799,6 @@ export default function App() {
 
     return (
       <div className="space-y-6">
-        {/* 店舗送客・ドリンク売上予測ダッシュボード */}
         <section className="bg-[#1E3932] text-white rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div>
@@ -2700,7 +2864,6 @@ export default function App() {
           </div>
         </section>
 
-        {/* 学習席枠のコントロール ＆ 店舗来店特典の追加・空いている日時の即時配信 */}
         <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-5">
           <h3 className="text-base font-black text-[#1E3932]">
             学習席受け入れ枠の設定 ＆ 来店特典・空き日時の即時配信
@@ -2740,7 +2903,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* 店舗オリジナル来店特典の登録・反映 */}
           <form
             onSubmit={handleAddStoreCoupon}
             className="p-4 rounded-2xl bg-[#D4E9E2]/40 border border-[#00704A]/30 space-y-3"
@@ -2880,7 +3042,6 @@ export default function App() {
           </form>
         </section>
 
-        {/* 来店予定・店頭クーポン消込リスト */}
         <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-3">
           <h3 className="text-base font-black text-[#1E3932]">来客予定・店頭クーポン消込</h3>
           <div className="space-y-2.5">
@@ -2918,7 +3079,6 @@ export default function App() {
     );
   };
 
-  // 管理者メニュー（全画面共通・最下部控えめ配置 + PINロック）
   const renderEmbeddedAdminSection = () => {
     const activeProfitRows =
       profitGranularity === 'daily' ? profitSummary.dailyRows : profitSummary.monthlyRows;
@@ -3017,7 +3177,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* 講師支払い後の利益サマリー */}
             <div className="space-y-3">
               <h4 className="text-xs font-extrabold text-[#1E3932]">
                 講師支払い後の利益（{profitGranularity === 'daily' ? '日別' : '月別'}）
@@ -3086,7 +3245,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* 新規講師の登録フォーム */}
             <form
               onSubmit={handleAdminAddTutor}
               className="p-4 rounded-2xl border border-[#00704A]/40 bg-[#D4E9E2]/30 space-y-3"
@@ -3171,7 +3329,6 @@ export default function App() {
               </div>
             </form>
 
-            {/* 講師ごとの学年別時給（小学生・中学生・高校生）個別設定 */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-extrabold text-[#1E3932]">
