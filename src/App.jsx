@@ -32,9 +32,9 @@ const KUMAMOTO_PREFECTURE_AREAS = [
 ];
 
 const GRADE_BANDS = [
-  { id: 'elementary', label: '小学生', shortLabel: '小学生', rateKey: 'hourlyRateElementary', defaultRate: 2000 },
-  { id: 'junior_high', label: '中学生', shortLabel: '中学生', rateKey: 'hourlyRateJuniorHigh', defaultRate: 2200 },
-  { id: 'high_school', label: '高校生', shortLabel: '高校生', rateKey: 'hourlyRateHighSchool', defaultRate: 2500 },
+  { id: 'elementary', label: '小学生', shortLabel: '小学生', rateKey: 'hourlyRateElementary', defaultRate: 1200 },
+  { id: 'junior_high', label: '中学生', shortLabel: '中学生', rateKey: 'hourlyRateJuniorHigh', defaultRate: 1500 },
+  { id: 'high_school', label: '高校生', shortLabel: '高校生', rateKey: 'hourlyRateHighSchool', defaultRate: 1800 },
 ];
 
 const SUBJECT_OPTIONS = [
@@ -64,9 +64,9 @@ const SUBJECT_OPTIONS = [
 
 const SERVICE_DURATION_HOURS = 2;
 const STUDENT_FEE_BY_GRADE = {
-  elementary: 5200,
-  junior_high: 5600,
-  high_school: 6200,
+  elementary: 3600,
+  junior_high: 4200,
+  high_school: 4800,
 };
 
 function getTodayDateString() {
@@ -121,14 +121,16 @@ function getTermsListByRole(role) {
 }
 
 function resolveTutorHourlyRate(tutor, gradeBandId) {
-  if (!tutor) return 2200;
   const band = GRADE_BANDS.find((g) => g.id === gradeBandId) || GRADE_BANDS[1];
-  const explicitRate = Number(tutor[band.rateKey]);
-  if (!Number.isNaN(explicitRate) && explicitRate > 0) return explicitRate;
-  const baseRate = Number(tutor.hourlyRate) || band.defaultRate;
-  if (gradeBandId === 'elementary') return Math.max(1500, baseRate - 200);
-  if (gradeBandId === 'high_school') return baseRate + 300;
-  return baseRate;
+  if (!tutor) return band.defaultRate;
+  const rawVal = tutor[band.rateKey];
+  if (rawVal !== undefined && rawVal !== null && rawVal !== '') {
+    const parsed = Number(rawVal);
+    if (!Number.isNaN(parsed) && parsed >= 0) {
+      return parsed;
+    }
+  }
+  return band.defaultRate;
 }
 
 export default function App() {
@@ -158,11 +160,11 @@ export default function App() {
   const [partnerCafes, setPartnerCafes] = useState(INITIAL_PARTNER_CAFES);
   const [coupons, setCoupons] = useState(INITIAL_COUPONS);
   const [tutors, setTutors] = useState(() =>
-    INITIAL_TUTORS.map((t, idx) => ({
+    INITIAL_TUTORS.map((t) => ({
       ...t,
-      hourlyRateElementary: t.hourlyRateElementary || (idx === 0 ? 2300 : idx === 1 ? 1800 : 2000),
-      hourlyRateJuniorHigh: t.hourlyRateJuniorHigh || (idx === 0 ? 2500 : idx === 1 ? 2000 : 2200),
-      hourlyRateHighSchool: t.hourlyRateHighSchool || (idx === 0 ? 2800 : idx === 1 ? 2300 : 2500),
+      hourlyRateElementary: 1200,
+      hourlyRateJuniorHigh: 1500,
+      hourlyRateHighSchool: 1800,
       teachableGrades: t.teachableGrades || ['elementary', 'junior_high', 'high_school'],
       teachableSubjects: t.teachableSubjects || ['算数・数学', '英語', '理科'],
       activeAreas: t.activeAreas || KUMAMOTO_PREFECTURE_AREAS.slice(0, 3).map((a) => a.id),
@@ -173,8 +175,8 @@ export default function App() {
       ...b,
       gradeBand: b.gradeBand || (idx % 2 === 0 ? 'high_school' : 'junior_high'),
       subject: b.subject || (idx % 2 === 0 ? '算数・数学' : '英語'),
-      studentFee: b.studentFee || (idx % 2 === 0 ? 6200 : 5600),
-      tutorPayout: b.tutorPayout || (idx % 2 === 0 ? 5000 : 4400),
+      studentFee: b.studentFee || (idx % 2 === 0 ? 4800 : 4200),
+      tutorPayout: b.tutorPayout || (idx % 2 === 0 ? 3600 : 3000),
       partnerPayout: 0,
     }))
   );
@@ -317,7 +319,7 @@ export default function App() {
     const tutor = tutors.find((t) => t.id === selectedTutorId) || tutors[0];
     const hourlyRate = resolveTutorHourlyRate(tutor, selectedGradeBand);
     const tutorPayout = hourlyRate * SERVICE_DURATION_HOURS;
-    const baseStudentFee = STUDENT_FEE_BY_GRADE[selectedGradeBand] || 5600;
+    const baseStudentFee = STUDENT_FEE_BY_GRADE[selectedGradeBand] || 4200;
     const studentFee = Math.max(baseStudentFee, tutorPayout + 600);
     const partnerPayout = placeType === 'partner_cafe' ? PARTNER_PAYOUT_PER_BOOKING : 0;
     const platformProfit = studentFee - tutorPayout - partnerPayout;
@@ -337,8 +339,8 @@ export default function App() {
     const monthlyMap = {};
 
     validBookings.forEach((b) => {
-      const sFee = Number(b.studentFee) || 5600;
-      const tPay = Number(b.tutorPayout) || 4400;
+      const sFee = Number(b.studentFee) || 4200;
+      const tPay = Number(b.tutorPayout) || 3000;
       const pPay = b.placeType === 'partner_cafe' ? PARTNER_PAYOUT_PER_BOOKING : 0;
       const profit = sFee - tPay - pPay;
 
@@ -369,8 +371,8 @@ export default function App() {
 
     const totals = validBookings.reduce(
       (acc, b) => {
-        const sFee = Number(b.studentFee) || 5600;
-        const tPay = Number(b.tutorPayout) || 4400;
+        const sFee = Number(b.studentFee) || 4200;
+        const tPay = Number(b.tutorPayout) || 3000;
         const pPay = b.placeType === 'partner_cafe' ? PARTNER_PAYOUT_PER_BOOKING : 0;
         acc.sales += sFee;
         acc.tutorCost += tPay;
@@ -640,11 +642,37 @@ export default function App() {
     showToast('来店・クーポン消込ステータスを更新しました');
   };
 
-  // 管理者による講師別学年時給の更新
-  const handleAdminUpdateTutorRate = (tutorId, rateKey, value) => {
-    const num = Math.max(0, Number(value) || 0);
+  // 管理者による講師別学年時給の更新（即座にステートへ反映）
+  const handleAdminUpdateTutorRate = (tutorId, rateKey, rawValue) => {
+    const cleaned = String(rawValue).replace(/[^\d]/g, '');
+    const num = cleaned === '' ? 0 : Math.max(0, Number(cleaned));
+
     setTutors((prev) =>
-      prev.map((t) => (t.id === tutorId ? { ...t, [rateKey]: num } : t))
+      prev.map((t) => {
+        if (t.id !== tutorId) return t;
+        const updated = { ...t, [rateKey]: num };
+        if (rateKey === 'hourlyRateJuniorHigh') {
+          updated.hourlyRate = num;
+        }
+        return updated;
+      })
+    );
+
+    setBookings((prev) =>
+      prev.map((b) => {
+        if (b.tutorId !== tutorId || b.status === 'completed') return b;
+        const targetKey =
+          b.gradeBand === 'elementary'
+            ? 'hourlyRateElementary'
+            : b.gradeBand === 'high_school'
+            ? 'hourlyRateHighSchool'
+            : 'hourlyRateJuniorHigh';
+        if (targetKey !== rateKey) return b;
+        return {
+          ...b,
+          tutorPayout: num * SERVICE_DURATION_HOURS,
+        };
+      })
     );
   };
 
@@ -1509,7 +1537,7 @@ export default function App() {
                 </div>
                 <div className="flex items-center gap-2 self-end sm:self-center">
                   <span className="text-xs font-black">
-                    ¥{(Number(bk.studentFee) || 5600).toLocaleString()}
+                    ¥{(Number(bk.studentFee) || 4200).toLocaleString()}
                   </span>
                   <span
                     className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
@@ -1737,7 +1765,7 @@ export default function App() {
                       {bk.gradeLabel || '中学生'}・{bk.subject || '英語'}
                     </span>
                     <span className="font-extrabold text-[#00704A]">
-                      受取報酬：¥{(Number(bk.tutorPayout) || 4400).toLocaleString()}
+                      受取報酬：¥{(Number(bk.tutorPayout) || 3000).toLocaleString()}
                     </span>
                   </div>
                   <p className="font-bold text-[#1E3932]">
@@ -2165,9 +2193,18 @@ export default function App() {
 
             {/* 講師ごとの学年別時給（小学生・中学生・高校生）個別設定 */}
             <div className="space-y-3">
-              <h4 className="text-xs font-extrabold text-[#1E3932]">
-                講師ごとの学年別時給（小学生・中学生・高校生）個別設定・本人確認
-              </h4>
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-extrabold text-[#1E3932]">
+                  講師ごとの学年別時給（小学生・中学生・高校生）個別設定・本人確認
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => showToast('時給設定を反映しました')}
+                  className="px-3 py-1 rounded-full bg-[#00704A] text-white text-[11px] font-extrabold"
+                >
+                  変更を確定通知
+                </button>
+              </div>
               <div className="space-y-3">
                 {tutors.map((tutor) => (
                   <div
@@ -2195,23 +2232,27 @@ export default function App() {
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      {GRADE_BANDS.map((band) => (
-                        <div
-                          key={band.id}
-                          className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-[#CBD5E1]"
-                        >
-                          <span className="text-xs font-bold">{band.label}時給：¥</span>
-                          <input
-                            type="number"
-                            step={100}
-                            value={resolveTutorHourlyRate(tutor, band.id)}
-                            onChange={(e) =>
-                              handleAdminUpdateTutorRate(tutor.id, band.rateKey, e.target.value)
-                            }
-                            className="w-24 text-right font-black text-sm text-[#1E3932] focus:outline-none"
-                          />
-                        </div>
-                      ))}
+                      {GRADE_BANDS.map((band) => {
+                        const currentVal = resolveTutorHourlyRate(tutor, band.id);
+                        return (
+                          <div
+                            key={band.id}
+                            className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-[#CBD5E1]"
+                          >
+                            <span className="text-xs font-bold">{band.label}時給：¥</span>
+                            <input
+                              type="number"
+                              step={100}
+                              min={0}
+                              value={currentVal}
+                              onChange={(e) =>
+                                handleAdminUpdateTutorRate(tutor.id, band.rateKey, e.target.value)
+                              }
+                              className="w-24 text-right font-black text-sm text-[#1E3932] focus:outline-none"
+                            />
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 ))}
