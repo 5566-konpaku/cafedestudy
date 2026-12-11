@@ -8,13 +8,82 @@ import {
   DEFAULT_TERMS,
   AREAS,
   TIME_SLOTS,
-  UPCOMING_DATES,
   INITIAL_PARTNER_CAFES,
   INITIAL_COUPONS,
   GENERAL_STORE_PRESETS,
   INITIAL_TUTORS,
   INITIAL_BOOKINGS,
 } from './demoData';
+
+const WEEKDAYS_JP = ['日', '月', '火', '水', '木', '金', '土'];
+const PARTNER_PAYOUT_PER_BOOKING = 500;
+
+const KUMAMOTO_PREFECTURE_AREAS = [
+  ...AREAS,
+  { id: 'kumamoto_kita', name: '熊本市北区（植木・龍田・清水）' },
+  { id: 'kumamoto_minami', name: '熊本市南区（富合・城南・川尻）' },
+  { id: 'uki_ushiro', name: '宇城・宇土・松橋エリア' },
+  { id: 'kikuchi_koshi', name: '菊池・合志・大津エリア' },
+  { id: 'yatsushiro_amaksa', name: '八代・天草・県南エリア' },
+];
+
+const SUBJECT_MENUS = [
+  { id: 'math', name: '数学・算数', tag: '計算・文章題・関数', hours: 2 },
+  { id: 'english', name: '英語', tag: '文法・長文・リスニング', hours: 2 },
+  { id: 'japanese', name: '国語', tag: '読解・古文漢文・記述', hours: 2 },
+  { id: 'science', name: '理科', tag: '物理・化学・生物・地学', hours: 2 },
+  { id: 'social', name: '社会', tag: '地理・歴史・公民', hours: 2 },
+  { id: 'test_prep', name: '定期テスト・提出物伴走', tag: 'ワーク仕上げ・暗記演習', hours: 2 },
+  { id: 'exam_prep', name: '受験対策・志望校別演習', tag: '過去問・応用問題', hours: 2 },
+];
+
+const STATUS_META = {
+  pending: { label: '承認待ち', badgeClass: 'bg-[#CBA258]/30 text-[#8A6421]' },
+  approved: { label: '予約確定', badgeClass: 'bg-[#D4E9E2] text-[#006241]' },
+  on_the_way: { label: '講師移動中（出発済）', badgeClass: 'bg-sky-100 text-sky-800' },
+  in_progress: { label: '到着・指導中', badgeClass: 'bg-emerald-100 text-emerald-800' },
+  completed: { label: '指導完了', badgeClass: 'bg-[#1E3932] text-white' },
+  declined: { label: '辞退・キャンセル', badgeClass: 'bg-rose-100 text-rose-700' },
+};
+
+function formatDateInputValue(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatDateShortJp(dateStr) {
+  if (!dateStr) return '12/10(木)';
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return dateStr;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return `${parts[1]}/${parts[2]}(${WEEKDAYS_JP[d.getDay()]})`;
+}
+
+function extractIsoDateFromBooking(booking, fallbackDateStr) {
+  if (booking?.isoDate && /^\d{4}-\d{2}-\d{2}$/.test(booking.isoDate)) {
+    return booking.isoDate;
+  }
+  const match = String(booking?.dateLabel || '').match(/(\d{1,2})\/(\d{1,2})/);
+  if (match) {
+    const year = new Date().getFullYear();
+    const mm = String(Number(match[1])).padStart(2, '0');
+    const dd = String(Number(match[2])).padStart(2, '0');
+    return `${year}-${mm}-${dd}`;
+  }
+  return fallbackDateStr;
+}
+
+function inferSlotIdFromDate(dateStr) {
+  if (!dateStr) return 'weekday_evening';
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return 'weekday_evening';
+  const day = new Date(parts[0], parts[1] - 1, parts[2]).getDay();
+  if (day === 0) return 'sun_afternoon';
+  if (day === 6) return 'sat_morning';
+  return 'weekday_evening';
+}
 
 function resolveTerms(role) {
   const rawMap =
@@ -55,6 +124,12 @@ function resolveTerms(role) {
 }
 
 export default function App() {
+  const defaultDateStr = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return formatDateInputValue(d);
+  }, []);
+
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -65,7 +140,9 @@ export default function App() {
 
   const [fullName, setFullName] = useState('');
   const [furigana, setFurigana] = useState('');
-  const [regArea, setRegArea] = useState(REGISTER_AREA_OPTIONS[0]);
+  const [regArea, setRegArea] = useState(
+    REGISTER_AREA_OPTIONS?.[0] || KUMAMOTO_PREFECTURE_AREAS[0].name
+  );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
@@ -74,9 +151,10 @@ export default function App() {
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
   const [showAdminPanel, setShowAdminPanel] = useState(false);
+  const [profitGranularity, setProfitGranularity] = useState('daily');
 
   const [tutors, setTutors] = useState(INITIAL_TUTORS);
-  const [partnerCafes, setPartnerCafes] = useState(INITIAL_PARTNER_CAFES);
+  const [partnerCafes] = useState(INITIAL_PARTNER_CAFES);
   const [coupons, setCoupons] = useState(INITIAL_COUPONS);
   const [bookings, setBookings] = useState(INITIAL_BOOKINGS);
 
@@ -85,7 +163,8 @@ export default function App() {
     cafeId: 'pc_kurokami',
     cafeName: '黒髪ロースタリーカフェ（熊本大前店）',
     areaId: 'chuo_kurokami',
-    dateIndex: 0,
+    dateStr: defaultDateStr,
+    slotId: 'weekday_evening',
     seatsLeft: 4,
     headline: '【本日17時〜空き席速報】学習専用テーブル4席空きあり！ドリンク1杯無料クーポン即適用OK',
     couponId: 'cp_1',
@@ -98,17 +177,20 @@ export default function App() {
     setTimeout(() => setToast(null), 3800);
   };
 
+  // 受講生用ステート（ホググ型：エリア・場所タイプ・科目・カレンダー日時）
   const [studentSubTab, setStudentSubTab] = useState('search');
-  const [selectedDateIndex, setSelectedDateIndex] = useState(0);
-  const [selectedAreaId, setSelectedAreaId] = useState('chuo_kurokami');
-  const [venueMode, setVenueMode] = useState('partner');
+  const [studentDateStr, setStudentDateStr] = useState(defaultDateStr);
+  const [studentSlotId, setStudentSlotId] = useState(() => inferSlotIdFromDate(defaultDateStr));
+  const [selectedAreaId, setSelectedAreaId] = useState(KUMAMOTO_PREFECTURE_AREAS[0].id);
+  const [selectedMenuId, setSelectedMenuId] = useState(SUBJECT_MENUS[0].id);
+  const [venueMode, setVenueMode] = useState('partner'); // 'partner' | 'home' | 'general'
+  const [homeAddressNote, setHomeAddressNote] = useState('');
   const [selectedPartnerCafeId, setSelectedPartnerCafeId] = useState('pc_kurokami');
   const [selectedCouponId, setSelectedCouponId] = useState('cp_1');
   const [selectedChainId, setSelectedChainId] = useState('starbucks');
   const [customStoreName, setCustomStoreName] = useState(
-    GENERAL_STORE_PRESETS[0].defaultSamples['chuo_kurokami']
+    GENERAL_STORE_PRESETS[0].defaultSamples['chuo_kurokami'] || '熊本市内のカフェ・学習スペース'
   );
-  const [selectedSubject, setSelectedSubject] = useState('数学');
   const [studentGrade, setStudentGrade] = useState('中学2年');
   const [requestNote, setRequestNote] = useState('');
   const [confirmModalTutor, setConfirmModalTutor] = useState(null);
@@ -117,11 +199,16 @@ export default function App() {
   const [activeChatBookingId, setActiveChatBookingId] = useState('b1');
   const [chatInput, setChatInput] = useState('');
 
-  const [tutorHourlyRateInput, setTutorHourlyRateInput] = useState(2200);
+  // 講師用ステート
+  const [tutorOnlineNow, setTutorOnlineNow] = useState(true);
+  const [tutorCalendarDateStr, setTutorCalendarDateStr] = useState(defaultDateStr);
+  const [tutorDailySlotsMap, setTutorDailySlotsMap] = useState(() => ({
+    [defaultDateStr]: ['weekday_evening', 'sat_morning', 'sat_afternoon'],
+  }));
   const [tutorTransport, setTutorTransport] = useState('自転車・原付');
   const [tutorAreas, setTutorAreas] = useState(['chuo_kurokami', 'chuo_shimotori']);
-  const [tutorSlots, setTutorSlots] = useState(['weekday_evening', 'sat_morning', 'sat_afternoon']);
 
+  // 提携店舗用ステート
   const [cafeAccepting, setCafeAccepting] = useState(true);
   const [cafeSeats, setCafeSeats] = useState(6);
   const [cafeAvgSpend, setCafeAvgSpend] = useState(1200);
@@ -130,9 +217,125 @@ export default function App() {
   const [newCouponValue, setNewCouponValue] = useState('¥500相当 無料');
   const [newCouponCondition, setNewCouponCondition] = useState('全時間帯OK・2時間以上の予約');
   const [newCouponLimit, setNewCouponLimit] = useState(20);
-  const [flashDateIndex, setFlashDateIndex] = useState(0);
+  const [flashDateStr, setFlashDateStr] = useState(defaultDateStr);
+  const [flashSlotId, setFlashSlotId] = useState('weekday_evening');
   const [flashSeats, setFlashSeats] = useState(4);
   const [flashCouponId, setFlashCouponId] = useState('cp_1');
+
+  const quickDates = useMemo(() => {
+    const base = new Date();
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(base);
+      d.setDate(base.getDate() + i);
+      const iso = formatDateInputValue(d);
+      return {
+        iso,
+        short: `${d.getMonth() + 1}/${d.getDate()}(${WEEKDAYS_JP[d.getDay()]})`,
+      };
+    });
+  }, []);
+
+  const currentMenu = useMemo(
+    () => SUBJECT_MENUS.find((m) => m.id === selectedMenuId) || SUBJECT_MENUS[0],
+    [selectedMenuId]
+  );
+
+  const currentStudentSlot = useMemo(
+    () => TIME_SLOTS.find((s) => s.id === studentSlotId) || TIME_SLOTS[0],
+    [studentSlotId]
+  );
+
+  const studentDateTimeLabel = useMemo(
+    () => `${formatDateShortJp(studentDateStr)} ${currentStudentSlot.label}`,
+    [studentDateStr, currentStudentSlot]
+  );
+
+  const activeTutorSlotsForSelectedDate = useMemo(() => {
+    if (Object.prototype.hasOwnProperty.call(tutorDailySlotsMap, tutorCalendarDateStr)) {
+      return tutorDailySlotsMap[tutorCalendarDateStr];
+    }
+    return [inferSlotIdFromDate(tutorCalendarDateStr)];
+  }, [tutorDailySlotsMap, tutorCalendarDateStr]);
+
+  const profitSummary = useMemo(() => {
+    const validBookings = bookings.filter((b) => b.status !== 'declined');
+    const dailyMap = new Map();
+    const monthlyMap = new Map();
+
+    validBookings.forEach((b) => {
+      const tutor = tutors.find((t) => t.id === b.tutorId) || tutors[0];
+      const hours = b.hours || 2;
+      const rate = tutor?.hourlyRate || 2200;
+      const grossSales = rate * hours;
+      const tutorPay = rate * hours;
+      const partnerPay = b.isPartnerCafe ? PARTNER_PAYOUT_PER_BOOKING : 0;
+      const netProfit = grossSales - tutorPay - partnerPay;
+
+      const isoDate = extractIsoDateFromBooking(b, defaultDateStr);
+      const monthKey = isoDate.slice(0, 7);
+
+      const prevDay = dailyMap.get(isoDate) || {
+        period: isoDate,
+        count: 0,
+        grossSales: 0,
+        tutorPay: 0,
+        partnerPay: 0,
+        netProfit: 0,
+      };
+      dailyMap.set(isoDate, {
+        period: isoDate,
+        count: prevDay.count + 1,
+        grossSales: prevDay.grossSales + grossSales,
+        tutorPay: prevDay.tutorPay + tutorPay,
+        partnerPay: prevDay.partnerPay + partnerPay,
+        netProfit: prevDay.netProfit + netProfit,
+      });
+
+      const prevMonth = monthlyMap.get(monthKey) || {
+        period: monthKey,
+        count: 0,
+        grossSales: 0,
+        tutorPay: 0,
+        partnerPay: 0,
+        netProfit: 0,
+      };
+      monthlyMap.set(monthKey, {
+        period: monthKey,
+        count: prevMonth.count + 1,
+        grossSales: prevMonth.grossSales + grossSales,
+        tutorPay: prevMonth.tutorPay + tutorPay,
+        partnerPay: prevMonth.partnerPay + partnerPay,
+        netProfit: prevMonth.netProfit + netProfit,
+      });
+    });
+
+    const dailyRows = Array.from(dailyMap.values()).sort((a, b) =>
+      b.period.localeCompare(a.period)
+    );
+    const monthlyRows = Array.from(monthlyMap.values()).sort((a, b) =>
+      b.period.localeCompare(a.period)
+    );
+
+    const totals = validBookings.reduce(
+      (acc, b) => {
+        const tutor = tutors.find((t) => t.id === b.tutorId) || tutors[0];
+        const hours = b.hours || 2;
+        const rate = tutor?.hourlyRate || 2200;
+        const grossSales = rate * hours;
+        const tutorPay = rate * hours;
+        const partnerPay = b.isPartnerCafe ? PARTNER_PAYOUT_PER_BOOKING : 0;
+        return {
+          grossSales: acc.grossSales + grossSales,
+          tutorPay: acc.tutorPay + tutorPay,
+          partnerPay: acc.partnerPay + partnerPay,
+          netProfit: acc.netProfit + (grossSales - tutorPay - partnerPay),
+        };
+      },
+      { grossSales: 0, tutorPay: 0, partnerPay: 0, netProfit: 0 }
+    );
+
+    return { dailyRows, monthlyRows, totals };
+  }, [bookings, tutors, defaultDateStr]);
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -189,7 +392,7 @@ export default function App() {
         full_name:
           existingProfile?.full_name || meta.full_name || user.email?.split('@')[0] || '利用者',
         furigana: existingProfile?.furigana || meta.furigana || '',
-        area: existingProfile?.area || meta.area || REGISTER_AREA_OPTIONS[0],
+        area: existingProfile?.area || meta.area || KUMAMOTO_PREFECTURE_AREAS[0].name,
         email: user.email || '',
         terms_agreed_at:
           existingProfile?.terms_agreed_at || meta.terms_agreed_at || new Date().toISOString(),
@@ -201,7 +404,9 @@ export default function App() {
         .select()
         .single();
 
-      const currentProfile = saveErr ? profilePayload : { ...profilePayload, ...savedProfile, role: resolvedRole };
+      const currentProfile = saveErr
+        ? profilePayload
+        : { ...profilePayload, ...savedProfile, role: resolvedRole };
       setProfile(currentProfile);
 
       if (showWelcome) {
@@ -220,11 +425,12 @@ export default function App() {
           id: `db_${row.id}`,
           studentName: currentProfile.full_name || '受講生',
           tutorId: 't1',
+          isoDate: row.booking_date || defaultDateStr,
           dateLabel: `${row.booking_date || ''} ${row.time_slot || ''}`.trim(),
           areaId: 'chuo_kurokami',
           isPartnerCafe: Boolean(row.cafe_id),
           partnerCafeId: row.cafe_id || null,
-          storeName: row.subject || '指定カフェ',
+          storeName: row.subject || '指定場所',
           couponId: null,
           couponTitle: null,
           couponCode: null,
@@ -354,19 +560,33 @@ export default function App() {
     );
   }, [coupons, venueMode, currentPartnerCafe]);
 
+  const getResolvedVenueName = () => {
+    const areaObj = KUMAMOTO_PREFECTURE_AREAS.find((a) => a.id === selectedAreaId);
+    if (venueMode === 'partner' && currentPartnerCafe) {
+      return currentPartnerCafe.name;
+    }
+    if (venueMode === 'home') {
+      return homeAddressNote.trim()
+        ? `自宅訪問（${homeAddressNote.trim()}）`
+        : `自宅訪問（${areaObj?.name || '熊本県内'}）`;
+    }
+    return customStoreName.trim() || `${areaObj?.name || '熊本県内'}の指定スペース`;
+  };
+
   const handleAreaChange = (newAreaId) => {
     setSelectedAreaId(newAreaId);
     const cafesInNewArea = partnerCafes.filter((c) => c.areaId === newAreaId);
-    if (cafesInNewArea.length > 0) {
-      setVenueMode('partner');
+    if (cafesInNewArea.length > 0 && venueMode === 'partner') {
       const firstCafe = cafesInNewArea[0];
       setSelectedPartnerCafeId(firstCafe.id);
       const firstCoupon = coupons.find((cp) => cp.cafeId === firstCafe.id && cp.active);
       setSelectedCouponId(firstCoupon ? firstCoupon.id : '');
-    } else {
-      setVenueMode('general');
+    } else if (venueMode === 'general') {
       const chain = GENERAL_STORE_PRESETS.find((c) => c.id === selectedChainId);
-      if (chain) setCustomStoreName(chain.defaultSamples[newAreaId] || '');
+      const areaObj = KUMAMOTO_PREFECTURE_AREAS.find((a) => a.id === newAreaId);
+      setCustomStoreName(
+        chain?.defaultSamples?.[newAreaId] || `${areaObj?.name || '熊本県内'}のカフェ・学習スペース`
+      );
     }
   };
 
@@ -381,13 +601,17 @@ export default function App() {
     setVenueMode('general');
     setSelectedChainId(newChainId);
     const chain = GENERAL_STORE_PRESETS.find((c) => c.id === newChainId);
-    if (chain) setCustomStoreName(chain.defaultSamples[selectedAreaId] || '');
+    const areaObj = KUMAMOTO_PREFECTURE_AREAS.find((a) => a.id === selectedAreaId);
+    setCustomStoreName(
+      chain?.defaultSamples?.[selectedAreaId] || `${areaObj?.name || '熊本県内'}のカフェ・学習スペース`
+    );
   };
 
   const handleApplyFlashOffer = () => {
     if (!flashOffer) return;
     setSelectedAreaId(flashOffer.areaId);
-    setSelectedDateIndex(flashOffer.dateIndex);
+    if (flashOffer.dateStr) setStudentDateStr(flashOffer.dateStr);
+    if (flashOffer.slotId) setStudentSlotId(flashOffer.slotId);
     setVenueMode('partner');
     setSelectedPartnerCafeId(flashOffer.cafeId);
     if (flashOffer.couponId) setSelectedCouponId(flashOffer.couponId);
@@ -395,21 +619,23 @@ export default function App() {
     showToast(`「${flashOffer.cafeName}」の空き席＆特典クーポンをセットしました！`);
   };
 
-  const currentSchedule = UPCOMING_DATES[selectedDateIndex];
   const matchedTutors = useMemo(() => {
-    const filtered = tutors.filter(
-      (tutor) =>
-        tutor.areas.includes(selectedAreaId) && tutor.slots.includes(currentSchedule.slotId)
-    );
-    if (venueMode === 'partner' && currentPartnerCafe) {
-      return [...filtered].sort((a, b) => {
-        const aHome = a.homeCafeId === currentPartnerCafe.id ? 1 : 0;
-        const bHome = b.homeCafeId === currentPartnerCafe.id ? 1 : 0;
-        return bHome - aHome;
-      });
-    }
-    return filtered;
-  }, [tutors, selectedAreaId, currentSchedule, venueMode, currentPartnerCafe]);
+    const bySlot = tutors.filter((tutor) => tutor.slots.includes(studentSlotId));
+    const filtered = bySlot.length > 0 ? bySlot : tutors;
+    return [...filtered].sort((a, b) => {
+      const aScore =
+        (a.areas.includes(selectedAreaId) ? 2 : 0) +
+        (venueMode === 'partner' && currentPartnerCafe && a.homeCafeId === currentPartnerCafe.id
+          ? 1
+          : 0);
+      const bScore =
+        (b.areas.includes(selectedAreaId) ? 2 : 0) +
+        (venueMode === 'partner' && currentPartnerCafe && b.homeCafeId === currentPartnerCafe.id
+          ? 1
+          : 0);
+      return bScore - aScore;
+    });
+  }, [tutors, selectedAreaId, studentSlotId, venueMode, currentPartnerCafe]);
 
   const handleSubmitBookingWithPayment = async () => {
     if (!confirmModalTutor) return;
@@ -418,11 +644,10 @@ export default function App() {
 
     const isPartner = venueMode === 'partner' && currentPartnerCafe;
     const chosenCoupon = isPartner ? coupons.find((c) => c.id === selectedCouponId) : null;
-    const storeLabel = isPartner
-      ? currentPartnerCafe.name
-      : customStoreName.trim() || '指定カフェ・ファミレス';
+    const storeLabel = getResolvedVenueName();
     const randomNum = Math.floor(1000 + Math.random() * 9000);
-    const totalFee = confirmModalTutor.hourlyRate * 2;
+    const hours = currentMenu.hours || 2;
+    const totalFee = confirmModalTutor.hourlyRate * hours;
     const payLabel = paymentMethod === 'card' ? 'クレジットカード決済済' : 'PayPayオンライン決済済';
 
     const newBooking = {
@@ -431,7 +656,8 @@ export default function App() {
         ? `${profile.full_name}（${studentGrade}）`
         : `受講生（${studentGrade}）`,
       tutorId: confirmModalTutor.id,
-      dateLabel: currentSchedule.label,
+      isoDate: studentDateStr,
+      dateLabel: studentDateTimeLabel,
       areaId: selectedAreaId,
       isPartnerCafe: Boolean(isPartner),
       partnerCafeId: isPartner ? currentPartnerCafe.id : null,
@@ -440,11 +666,11 @@ export default function App() {
       couponTitle: chosenCoupon ? chosenCoupon.title : null,
       couponCode: chosenCoupon ? `${chosenCoupon.codePrefix}-${randomNum}` : null,
       couponRedeemed: false,
-      subject: selectedSubject,
-      note: requestNote.trim() || 'よろしくお願いいたします！',
+      subject: currentMenu.name,
+      note: requestNote.trim() || `${currentMenu.name}（${currentMenu.tag}）でお願いします！`,
       status: 'pending',
       sessionState: 'scheduled',
-      hours: 2,
+      hours,
       paidAmount: totalFee,
       paymentMethod: payLabel,
       messages: [],
@@ -460,12 +686,11 @@ export default function App() {
 
     if (session?.user) {
       try {
-        const todayStr = new Date().toISOString().split('T')[0];
         await supabase.from('bookings').insert({
           student_id: session.user.id,
-          subject: `${selectedSubject} ｜ ${storeLabel} (${payLabel})`,
-          booking_date: todayStr,
-          time_slot: currentSchedule.label,
+          subject: `${currentMenu.name} ｜ ${storeLabel} (${payLabel})`,
+          booking_date: studentDateStr,
+          time_slot: currentStudentSlot.label,
           status: 'pending',
         });
       } catch (e) {
@@ -477,7 +702,7 @@ export default function App() {
     setConfirmModalTutor(null);
     setRequestNote('');
     setStudentSubTab('bookings');
-    showToast(`¥${totalFee.toLocaleString()} の事前決済とマッチング申請が完了しました！`);
+    showToast(`¥${totalFee.toLocaleString()} の事前決済と予約リクエストを送信しました！`);
   };
 
   const handleSendMessage = (bookingId, text, senderRole = 'student') => {
@@ -508,15 +733,50 @@ export default function App() {
     if (senderRole === 'student') setChatInput('');
   };
 
-  const handleUpdateSessionState = (bookingId, nextState) => {
+  // ホググ風ステータス進行（approved -> on_the_way -> in_progress -> completed）
+  const handleAdvanceBookingStatus = (bookingId, nextStatus) => {
+    const statusMessages = {
+      on_the_way: {
+        toast: '「講師移動中（出発）」に更新しました！',
+        chat: '指定場所へ向けて出発しました！到着したら改めてご連絡します。',
+        sessionState: 'scheduled',
+      },
+      in_progress: {
+        toast: '「到着・指導中」に更新しました！',
+        chat: '到着しました。本日もよろしくお願いします！指導を開始します。',
+        sessionState: 'in_progress',
+      },
+      completed: {
+        toast: '「指導完了」に更新しました！お疲れ様でした。',
+        chat: '本日の指導が完了しました。お疲れ様でした！',
+        sessionState: 'completed',
+      },
+    };
+    const meta = statusMessages[nextStatus];
+    if (!meta) return;
+
     setBookings((prev) =>
-      prev.map((b) => (b.id === bookingId ? { ...b, sessionState: nextState } : b))
+      prev.map((b) =>
+        b.id === bookingId
+          ? {
+              ...b,
+              status: nextStatus,
+              sessionState: meta.sessionState,
+              messages: [
+                ...b.messages,
+                {
+                  id: `m_${Date.now()}`,
+                  sender: 'tutor',
+                  senderName: `${profile?.full_name || '講師'}（講師）`,
+                  text: meta.chat,
+                  time: 'たった今',
+                },
+              ],
+            }
+          : b
+      )
     );
-    showToast(
-      nextState === 'in_progress'
-        ? 'カフェでの合流・指導開始を記録しました！'
-        : '指導完了を記録しました。お疲れ様でした！'
-    );
+    showToast(meta.toast);
   };
 
   const handleBookingDecision = (bookingId, decision) => {
@@ -534,7 +794,7 @@ export default function App() {
                         id: `m_${Date.now()}`,
                         sender: 'tutor',
                         senderName: `${profile?.full_name || '講師'}（講師）`,
-                        text: 'マッチングリクエストを承認しました！当日カフェでお会いできるのを楽しみにしています。',
+                        text: '予約リクエストを承認しました！当日お会いできるのを楽しみにしています。',
                         time: 'たった今',
                       },
                     ]
@@ -545,10 +805,24 @@ export default function App() {
     );
     showToast(
       decision === 'approved'
-        ? '承認しました！本日の収入予想に反映されました。'
+        ? '承認して予約確定しました！本日の収入予想に反映されました。'
         : 'リクエストを辞退しました。',
       decision === 'approved' ? 'success' : 'info'
     );
+  };
+
+  const handleToggleTutorSlotForDate = (slotId) => {
+    setTutorDailySlotsMap((prev) => {
+      const currentList = Object.prototype.hasOwnProperty.call(prev, tutorCalendarDateStr)
+        ? prev[tutorCalendarDateStr]
+        : [inferSlotIdFromDate(tutorCalendarDateStr)];
+      const exists = currentList.includes(slotId);
+      const nextList = exists
+        ? currentList.filter((id) => id !== slotId)
+        : [...currentList, slotId];
+      return { ...prev, [tutorCalendarDateStr]: nextList };
+    });
+    showToast(`${formatDateShortJp(tutorCalendarDateStr)} の稼働時間を更新しました`);
   };
 
   const handleIssueCoupon = (e) => {
@@ -584,17 +858,18 @@ export default function App() {
   };
 
   const handleBroadcastFlashOffer = () => {
-    const targetDate = UPCOMING_DATES[flashDateIndex];
     const targetCoupon = coupons.find((c) => c.id === flashCouponId);
+    const targetSlot = TIME_SLOTS.find((s) => s.id === flashSlotId) || TIME_SLOTS[0];
     const shopName = profile?.full_name || '提携カフェ';
     setFlashOffer({
       active: true,
       cafeId: 'pc_kurokami',
       cafeName: shopName,
       areaId: 'chuo_kurokami',
-      dateIndex: flashDateIndex,
+      dateStr: flashDateStr,
+      slotId: flashSlotId,
       seatsLeft: flashSeats,
-      headline: `【${targetDate.date} 空き席速報】${shopName}で学習席${flashSeats}席空きあり！${
+      headline: `【${formatDateShortJp(flashDateStr)} ${targetSlot.short} 空き席速報】${shopName}で学習席${flashSeats}席空きあり！${
         targetCoupon ? `「${targetCoupon.valueText}」特典付き` : ''
       }`,
       couponId: targetCoupon ? targetCoupon.id : '',
@@ -606,7 +881,9 @@ export default function App() {
   const handleRedeemAtCafe = (bookingId) => {
     setBookings((prev) =>
       prev.map((b) =>
-        b.id === bookingId ? { ...b, couponRedeemed: true, sessionState: 'in_progress' } : b
+        b.id === bookingId
+          ? { ...b, couponRedeemed: true, status: 'in_progress', sessionState: 'in_progress' }
+          : b
       )
     );
     showToast('来店確認＆クーポンの消込が完了しました！売上実績に確定反映されました。');
@@ -619,94 +896,203 @@ export default function App() {
     showToast('講師の本人確認ステータスを更新しました');
   };
 
-  const renderEmbeddedAdminSection = () => (
-    <section className="mt-10 pt-6 border-t border-[#D4E9E2]">
-      <div className="flex items-center justify-between">
-        <span className="text-xs text-[#1E3932]/60">
-          カフェスタ（Cafe De Study）システムメニュー
-        </span>
-        <button
-          type="button"
-          onClick={() => setShowAdminPanel((prev) => !prev)}
-          className="px-4 py-1.5 rounded-full border border-[#1E3932]/30 bg-white hover:bg-[#D4E9E2]/50 text-xs font-extrabold text-[#1E3932]"
-        >
-          {showAdminPanel ? '▲ 管理者メニューを閉じる' : '⚙ 管理者メニューを開く'}
-        </button>
-      </div>
+  const handleUpdateTutorHourlyRate = (tutorId, nextRate) => {
+    const sanitized = Math.max(1000, Math.min(10000, Number(nextRate) || 2000));
+    setTutors((prev) =>
+      prev.map((t) => (t.id === tutorId ? { ...t, hourlyRate: sanitized } : t))
+    );
+  };
 
-      {showAdminPanel && (
-        <div className="mt-4 bg-white rounded-3xl p-5 sm:p-6 border-2 border-[#1E3932] shadow-md space-y-5">
-          <div className="flex items-center justify-between border-b border-[#E2DFD7] pb-3">
-            <div>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#1E3932] text-[#CBA258] text-[10px] font-extrabold">
-                ADMIN CONSOLE
-              </span>
-              <h3 className="font-extrabold text-base sm:text-lg text-[#1E3932] mt-1">
-                カフェスタ 運営管理パネル
-              </h3>
-            </div>
-            <span className="text-xs text-[#1E3932]/70">
-              ログイン中：{profile?.full_name}（{profile?.role}）
-            </span>
-          </div>
+  const renderEmbeddedAdminSection = () => {
+    const activeProfitRows =
+      profitGranularity === 'daily' ? profitSummary.dailyRows : profitSummary.monthlyRows;
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="bg-[#F9F9F9] p-3.5 rounded-2xl border border-[#E2DFD7]">
-              <span className="text-[11px] font-bold text-[#1E3932]/65">登録講師数</span>
-              <div className="text-xl font-extrabold text-[#1E3932] mt-0.5">
-                {tutors.length} 名
-              </div>
-            </div>
-            <div className="bg-[#F9F9F9] p-3.5 rounded-2xl border border-[#E2DFD7]">
-              <span className="text-[11px] font-bold text-[#1E3932]/65">公認提携カフェ</span>
-              <div className="text-xl font-extrabold text-[#006241] mt-0.5">
-                {partnerCafes.length} 店舗
-              </div>
-            </div>
-            <div className="bg-[#F9F9F9] p-3.5 rounded-2xl border border-[#E2DFD7]">
-              <span className="text-[11px] font-bold text-[#1E3932]/65">稼働クーポン数</span>
-              <div className="text-xl font-extrabold text-[#9C7630] mt-0.5">
-                {coupons.filter((c) => c.active).length} 種類
-              </div>
-            </div>
-            <div className="bg-[#F9F9F9] p-3.5 rounded-2xl border border-[#E2DFD7]">
-              <span className="text-[11px] font-bold text-[#1E3932]/65">累計マッチング予約</span>
-              <div className="text-xl font-extrabold text-[#1E3932] mt-0.5">
-                {bookings.length} 件
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <h4 className="font-extrabold text-xs sm:text-sm text-[#1E3932]">
-              講師の学生証・本人確認審査
-            </h4>
-            {tutors.map((t) => (
-              <div
-                key={t.id}
-                className="p-3 rounded-2xl bg-[#F9F9F9] border border-[#E2DFD7] flex items-center justify-between text-xs"
-              >
-                <div>
-                  <strong>{t.name}</strong>（{t.university}）
-                </div>
-                <button
-                  type="button"
-                  onClick={() => toggleTutorVerification(t.id)}
-                  className={`px-3 py-1 rounded-full font-bold ${
-                    t.verified
-                      ? 'bg-[#D4E9E2] text-[#006241]'
-                      : 'bg-[#CBA258] text-[#1E3932]'
-                  }`}
-                >
-                  {t.verified ? '✓ 学生証確認済（解除）' : '学生証を承認する'}
-                </button>
-              </div>
-            ))}
-          </div>
+    return (
+      <section className="mt-10 pt-6 border-t border-[#D4E9E2]">
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-[#1E3932]/60">
+            カフェスタ（Cafe De Study）システムメニュー
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowAdminPanel((prev) => !prev)}
+            className="px-4 py-1.5 rounded-full border border-[#1E3932]/30 bg-white hover:bg-[#D4E9E2]/50 text-xs font-extrabold text-[#1E3932]"
+          >
+            {showAdminPanel ? '▲ 管理者メニューを閉じる' : '⚙ 管理者メニューを開く'}
+          </button>
         </div>
-      )}
-    </section>
-  );
+
+        {showAdminPanel && (
+          <div className="mt-4 bg-white rounded-3xl p-5 sm:p-6 border-2 border-[#1E3932] shadow-md space-y-6">
+            <div className="flex items-center justify-between border-b border-[#E2DFD7] pb-3">
+              <div>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#1E3932] text-[#CBA258] text-[10px] font-extrabold">
+                  ADMIN CONSOLE
+                </span>
+                <h3 className="font-extrabold text-base sm:text-lg text-[#1E3932] mt-1">
+                  カフェスタ 運営管理パネル（講師別時給・日別/月別利益）
+                </h3>
+              </div>
+              <span className="text-xs text-[#1E3932]/70">
+                ログイン中：{profile?.full_name}（{profile?.role}）
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-extrabold text-sm text-[#1E3932]">
+                  講師・提携先支払い後の利益（日別・月別）
+                </h4>
+                <div className="flex gap-1.5 bg-[#F2F0EB] p-1 rounded-full">
+                  <button
+                    type="button"
+                    onClick={() => setProfitGranularity('daily')}
+                    className={`px-3.5 py-1 rounded-full text-xs font-extrabold ${
+                      profitGranularity === 'daily'
+                        ? 'bg-[#006241] text-white'
+                        : 'text-[#1E3932]/75'
+                    }`}
+                  >
+                    日別利益
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProfitGranularity('monthly')}
+                    className={`px-3.5 py-1 rounded-full text-xs font-extrabold ${
+                      profitGranularity === 'monthly'
+                        ? 'bg-[#006241] text-white'
+                        : 'text-[#1E3932]/75'
+                    }`}
+                  >
+                    月別利益
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div className="bg-[#F9F9F9] p-3.5 rounded-2xl border border-[#E2DFD7]">
+                  <span className="text-[11px] font-bold text-[#1E3932]/65">受講料合計</span>
+                  <div className="text-lg font-extrabold text-[#1E3932] mt-0.5">
+                    ¥{profitSummary.totals.grossSales.toLocaleString()}
+                  </div>
+                </div>
+                <div className="bg-[#F9F9F9] p-3.5 rounded-2xl border border-[#E2DFD7]">
+                  <span className="text-[11px] font-bold text-[#1E3932]/65">講師報酬支払</span>
+                  <div className="text-lg font-extrabold text-[#1E3932] mt-0.5">
+                    −¥{profitSummary.totals.tutorPay.toLocaleString()}
+                  </div>
+                </div>
+                <div className="bg-[#F9F9F9] p-3.5 rounded-2xl border border-[#E2DFD7]">
+                  <span className="text-[11px] font-bold text-[#1E3932]/65">
+                    提携先支払（¥{PARTNER_PAYOUT_PER_BOOKING}/件）
+                  </span>
+                  <div className="text-lg font-extrabold text-[#1E3932] mt-0.5">
+                    −¥{profitSummary.totals.partnerPay.toLocaleString()}
+                  </div>
+                </div>
+                <div className="bg-[#D4E9E2]/60 p-3.5 rounded-2xl border border-[#006241]/40">
+                  <span className="text-[11px] font-extrabold text-[#006241]">
+                    支払い後 差引利益
+                  </span>
+                  <div className="text-xl font-extrabold text-[#006241] mt-0.5">
+                    ¥{profitSummary.totals.netProfit.toLocaleString()}
+                  </div>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto rounded-2xl border border-[#E2DFD7]">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#F9F9F9] border-b border-[#E2DFD7] text-[#1E3932]/80">
+                      <th className="py-2.5 px-3 font-extrabold">
+                        {profitGranularity === 'daily' ? '日付（日別）' : '対象月（月別）'}
+                      </th>
+                      <th className="py-2.5 px-3 font-extrabold">件数</th>
+                      <th className="py-2.5 px-3 font-extrabold">受講料</th>
+                      <th className="py-2.5 px-3 font-extrabold">講師支払</th>
+                      <th className="py-2.5 px-3 font-extrabold">提携先支払</th>
+                      <th className="py-2.5 px-3 font-extrabold text-[#006241]">支払後利益</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeProfitRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-4 px-3 text-center text-[#1E3932]/65">
+                          集計対象の予約データがありません。
+                        </td>
+                      </tr>
+                    ) : (
+                      activeProfitRows.map((row) => (
+                        <tr key={row.period} className="border-b border-[#E2DFD7]/70 last:border-b-0">
+                          <td className="py-2.5 px-3 font-bold">{row.period}</td>
+                          <td className="py-2.5 px-3">{row.count}件</td>
+                          <td className="py-2.5 px-3">¥{row.grossSales.toLocaleString()}</td>
+                          <td className="py-2.5 px-3">−¥{row.tutorPay.toLocaleString()}</td>
+                          <td className="py-2.5 px-3">−¥{row.partnerPay.toLocaleString()}</td>
+                          <td className="py-2.5 px-3 font-extrabold text-[#006241]">
+                            ¥{row.netProfit.toLocaleString()}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <h4 className="font-extrabold text-sm text-[#1E3932]">
+                講師ごとの時給個別設定・学生証審査
+              </h4>
+              {tutors.map((t) => (
+                <div
+                  key={t.id}
+                  className="p-3.5 rounded-2xl bg-[#F9F9F9] border border-[#E2DFD7] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                >
+                  <div>
+                    <strong className="text-sm">{t.name}</strong>
+                    <span className="text-[#1E3932]/75 ml-2">（{t.university}）</span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <label className="flex items-center gap-1.5 font-bold">
+                      <span>時給：¥</span>
+                      <input
+                        type="number"
+                        step={100}
+                        min={1000}
+                        max={10000}
+                        value={t.hourlyRate}
+                        onChange={(e) => handleUpdateTutorHourlyRate(t.id, e.target.value)}
+                        onBlur={() =>
+                          showToast(
+                            `${t.name} 講師の時給を ¥${t.hourlyRate.toLocaleString()} に設定しました`
+                          )
+                        }
+                        className="w-24 px-2.5 py-1 rounded-xl border border-[#CBD5E1] bg-white font-extrabold text-[#1E3932]"
+                      />
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleTutorVerification(t.id)}
+                      className={`px-3 py-1 rounded-full font-bold ${
+                        t.verified
+                          ? 'bg-[#D4E9E2] text-[#006241]'
+                          : 'bg-[#CBA258] text-[#1E3932]'
+                      }`}
+                    >
+                      {t.verified ? '✓ 学生証確認済（解除）' : '学生証を承認する'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+    );
+  };
 
   if (authLoading) {
     return (
@@ -730,7 +1116,7 @@ export default function App() {
               <span className="font-extrabold text-base tracking-wide">
                 カフェスタ（Cafe De Study）
               </span>
-              <p className="text-[11px] text-[#D4E9E2]">熊本エリアのカフェ学習マッチング</p>
+              <p className="text-[11px] text-[#D4E9E2]">熊本県内の授業科目・場所別マッチング</p>
             </div>
             {authStep !== 'login' ? (
               <button
@@ -762,7 +1148,7 @@ export default function App() {
           <div className="bg-white rounded-3xl p-6 sm:p-7 shadow-sm border border-[#E2DFD7]">
             <div className="mb-5">
               <span className="inline-block px-3 py-0.5 rounded-full bg-[#D4E9E2] text-[#006241] text-xs font-extrabold mb-1">
-                入会金0円・公認提携カフェモデル
+                入会金0円・エリア＆場所指定マッチング
               </span>
               <h1 className="text-xl sm:text-2xl font-extrabold text-[#1E3932]">
                 カフェスタ（Cafe De Study）
@@ -809,16 +1195,27 @@ export default function App() {
                 </div>
 
                 <div>
-                  <p className="text-xs sm:text-sm font-extrabold text-[#1E3932] mb-2">
-                    2. {currentTerms.title}をご確認のうえ同意してください
-                  </p>
-                  <div className="max-h-52 overflow-y-auto rounded-2xl border border-[#D4E9E2] bg-[#F9F9F9] p-4 space-y-3 text-xs sm:text-sm">
+                  <div className="flex items-center justify-between mb-2">
+                    <p className="text-xs sm:text-sm font-extrabold text-[#1E3932]">
+                      2. {currentTerms.title}をご確認のうえ同意してください
+                    </p>
+                    <span className="text-[11px] font-bold text-[#006241]">
+                      ↓ 枠内をスクロールして全文確認
+                    </span>
+                  </div>
+                  <div
+                    style={{ WebkitOverflowScrolling: 'touch' }}
+                    className="h-64 overflow-y-scroll overscroll-contain touch-pan-y rounded-2xl border-2 border-[#006241]/40 bg-[#F9F9F9] p-4 space-y-3.5 text-xs sm:text-sm select-text"
+                  >
                     {currentTerms.sections.map((sec, idx) => (
-                      <div key={idx}>
+                      <div key={idx} className="pb-2.5 border-b border-[#E2DFD7]/70 last:border-b-0">
                         {sec.heading && <strong className="block text-[#1E3932]">{sec.heading}</strong>}
-                        <p className="text-[#1E3932]/85 leading-relaxed mt-0.5">{sec.body}</p>
+                        <p className="text-[#1E3932]/85 leading-relaxed mt-1">{sec.body}</p>
                       </div>
                     ))}
+                    <p className="text-center text-[11px] font-bold text-[#006241] pt-1">
+                      ― 以上 ―
+                    </p>
                   </div>
                 </div>
 
@@ -884,16 +1281,16 @@ export default function App() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold mb-1">活動・希望エリア *</label>
+                  <label className="block text-xs font-bold mb-1">活動・希望エリア（熊本県内） *</label>
                   <select
                     value={regArea}
                     onChange={(e) => setRegArea(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-2xl border border-[#CBD5E1] bg-white text-sm font-medium"
                     required
                   >
-                    {REGISTER_AREA_OPTIONS.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
+                    {KUMAMOTO_PREFECTURE_AREAS.map((area) => (
+                      <option key={area.id} value={area.name}>
+                        {area.name}
                       </option>
                     ))}
                   </select>
@@ -1078,7 +1475,7 @@ export default function App() {
                 studentSubTab === 'search' ? 'bg-[#006241] text-white' : 'text-[#1E3932]/70'
               }`}
             >
-              カフェ・日時・クーポンから講師を探す
+              条件指定して講師を探す
             </button>
             <button
               onClick={() => setStudentSubTab('bookings')}
@@ -1086,7 +1483,7 @@ export default function App() {
                 studentSubTab === 'bookings' ? 'bg-[#006241] text-white' : 'text-[#1E3932]/70'
               }`}
             >
-              決済済み予約・合流チャット・クーポン（{bookings.length}件）
+              進行ステータス・チャット・予約一覧（{bookings.length}件）
             </button>
           </div>
 
@@ -1098,41 +1495,22 @@ export default function App() {
                     STEP 1
                   </span>
                   <h2 className="text-lg sm:text-xl font-extrabold text-[#1E3932]">
-                    希望の「日時」「エリア」「カフェ・クーポン」を指定
+                    エリア・指導場所・科目・希望日時を指定
                   </h2>
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                   <div className="lg:col-span-5 space-y-4">
                     <div>
-                      <label className="block text-sm font-bold mb-2">1. 希望する日付・時間帯</label>
-                      <div className="grid grid-cols-1 gap-1.5">
-                        {UPCOMING_DATES.map((d, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            onClick={() => setSelectedDateIndex(idx)}
-                            className={`text-left px-3.5 py-2 rounded-2xl border text-xs sm:text-sm font-semibold flex items-center justify-between ${
-                              selectedDateIndex === idx
-                                ? 'bg-[#D4E9E2]/65 border-[#006241] text-[#1E3932]'
-                                : 'bg-[#F9F9F9] border-[#E2DFD7] text-[#1E3932]/80'
-                            }`}
-                          >
-                            <span>{d.label}</span>
-                            {selectedDateIndex === idx && <span className="text-[#006241]">✓</span>}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-bold mb-1.5">2. 希望エリア（熊本市内）</label>
+                      <label className="block text-sm font-bold mb-1.5">
+                        1. 希望エリア（熊本県内プルダウン）
+                      </label>
                       <select
                         value={selectedAreaId}
                         onChange={(e) => handleAreaChange(e.target.value)}
                         className="w-full px-3.5 py-2.5 rounded-2xl border border-[#CBD5E1] bg-white text-sm font-bold"
                       >
-                        {AREAS.map((area) => (
+                        {KUMAMOTO_PREFECTURE_AREAS.map((area) => (
                           <option key={area.id} value={area.id}>
                             {area.name}
                           </option>
@@ -1140,72 +1518,142 @@ export default function App() {
                       </select>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="block text-xs font-bold mb-1">生徒の学年</label>
-                        <select
-                          value={studentGrade}
-                          onChange={(e) => setStudentGrade(e.target.value)}
-                          className="w-full px-3 py-2 rounded-2xl border border-[#CBD5E1] text-xs sm:text-sm bg-white"
-                        >
-                          <option>小学生</option>
-                          <option>中学1年</option>
-                          <option>中学2年</option>
-                          <option>中学3年（受験生）</option>
-                          <option>高校1年</option>
-                          <option>高校2年</option>
-                          <option>高校3年（受験生）</option>
-                        </select>
+                    <div className="bg-[#F9F9F9] p-4 rounded-2xl border border-[#E2DFD7] space-y-2.5">
+                      <label className="block text-sm font-extrabold text-[#1E3932]">
+                        2. 授業科目・学習メニューを選択
+                      </label>
+                      <select
+                        value={selectedMenuId}
+                        onChange={(e) => setSelectedMenuId(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-2xl border border-[#006241] bg-white text-sm font-extrabold text-[#1E3932]"
+                      >
+                        {SUBJECT_MENUS.map((menu) => (
+                          <option key={menu.id} value={menu.id}>
+                            {menu.name}（{menu.hours}時間枠）
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-[11px] font-bold text-[#006241]">
+                        内容：{currentMenu.tag} ／ 標準指導時間：{currentMenu.hours}時間
+                      </p>
+                    </div>
+
+                    <div className="bg-[#F9F9F9] p-4 rounded-2xl border border-[#E2DFD7] space-y-3">
+                      <label className="block text-sm font-extrabold text-[#1E3932]">
+                        3. カレンダーで日付と時間を選択
+                      </label>
+                      <input
+                        type="date"
+                        value={studentDateStr}
+                        onChange={(e) => setStudentDateStr(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-2xl border border-[#006241] bg-white text-sm font-extrabold text-[#1E3932]"
+                      />
+                      <div className="flex flex-wrap gap-1.5">
+                        {quickDates.map((qd) => (
+                          <button
+                            key={qd.iso}
+                            type="button"
+                            onClick={() => setStudentDateStr(qd.iso)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                              studentDateStr === qd.iso
+                                ? 'bg-[#006241] text-white border-[#006241]'
+                                : 'bg-white text-[#1E3932] border-[#E2DFD7]'
+                            }`}
+                          >
+                            {qd.short}
+                          </button>
+                        ))}
                       </div>
-                      <div>
-                        <label className="block text-xs font-bold mb-1">希望科目</label>
-                        <select
-                          value={selectedSubject}
-                          onChange={(e) => setSelectedSubject(e.target.value)}
-                          className="w-full px-3 py-2 rounded-2xl border border-[#CBD5E1] text-xs sm:text-sm bg-white"
-                        >
-                          <option>数学</option>
-                          <option>英語</option>
-                          <option>国語</option>
-                          <option>理科（物理・化学・生物）</option>
-                          <option>社会</option>
-                          <option>小中学生全教科</option>
-                        </select>
+
+                      <div className="pt-2 border-t border-[#E2DFD7]">
+                        <label className="block text-xs font-extrabold text-[#1E3932] mb-2">
+                          希望時間帯を選択
+                        </label>
+                        <div className="grid grid-cols-1 gap-1.5">
+                          {TIME_SLOTS.map((slot) => {
+                            const active = studentSlotId === slot.id;
+                            return (
+                              <button
+                                key={slot.id}
+                                type="button"
+                                onClick={() => setStudentSlotId(slot.id)}
+                                className={`text-left px-3.5 py-2 rounded-2xl border text-xs font-bold flex items-center justify-between ${
+                                  active
+                                    ? 'bg-[#D4E9E2] border-[#006241] text-[#006241]'
+                                    : 'bg-white border-[#E2DFD7] text-[#1E3932]/80'
+                                }`}
+                              >
+                                <span>{slot.label}</span>
+                                <span>{active ? '✓ 選択中' : ''}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
+
+                      <div className="px-3 py-2 rounded-xl bg-[#D4E9E2]/60 text-xs font-extrabold text-[#1E3932]">
+                        選択日時：{studentDateTimeLabel}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold mb-1">生徒の学年</label>
+                      <select
+                        value={studentGrade}
+                        onChange={(e) => setStudentGrade(e.target.value)}
+                        className="w-full px-3 py-2 rounded-2xl border border-[#CBD5E1] text-xs sm:text-sm bg-white"
+                      >
+                        <option>小学生</option>
+                        <option>中学1年</option>
+                        <option>中学2年</option>
+                        <option>中学3年（受験生）</option>
+                        <option>高校1年</option>
+                        <option>高校2年</option>
+                        <option>高校3年（受験生）</option>
+                      </select>
                     </div>
                   </div>
 
                   <div className="lg:col-span-7 space-y-4">
                     <label className="block text-sm font-bold">
-                      3. 勉強する場所を選ぶ（提携カフェはクーポン利用可！）
+                      4. 指導場所タイプを選ぶ（提携カフェ／自宅訪問／一般カフェ・指定場所）
                     </label>
 
-                    <div className="grid grid-cols-2 gap-2 bg-[#F2F0EB] p-1 rounded-2xl">
+                    <div className="grid grid-cols-3 gap-2 bg-[#F2F0EB] p-1 rounded-2xl">
                       <button
                         type="button"
                         onClick={() => setVenueMode('partner')}
-                        className={`py-2 px-3 rounded-xl text-xs font-extrabold ${
+                        className={`py-2 px-2.5 rounded-xl text-xs font-extrabold ${
                           venueMode === 'partner' ? 'bg-[#1E3932] text-white' : 'text-[#1E3932]/75'
                         }`}
                       >
-                        ★カフェスタ提携店（特典付）
+                        ★提携カフェ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVenueMode('home')}
+                        className={`py-2 px-2.5 rounded-xl text-xs font-extrabold ${
+                          venueMode === 'home' ? 'bg-[#1E3932] text-white' : 'text-[#1E3932]/75'
+                        }`}
+                      >
+                        🏠 自宅訪問
                       </button>
                       <button
                         type="button"
                         onClick={() => setVenueMode('general')}
-                        className={`py-2 px-3 rounded-xl text-xs font-bold ${
+                        className={`py-2 px-2.5 rounded-xl text-xs font-bold ${
                           venueMode === 'general' ? 'bg-[#1E3932] text-white' : 'text-[#1E3932]/75'
                         }`}
                       >
-                        一般カフェ・ファミレス指定
+                        一般カフェ・他
                       </button>
                     </div>
 
-                    {venueMode === 'partner' ? (
+                    {venueMode === 'partner' && (
                       <div className="space-y-3">
                         {areaPartnerCafes.length === 0 ? (
                           <div className="p-4 rounded-2xl bg-[#F9F9F9] border border-dashed border-[#CBD5E1] text-xs">
-                            このエリアにはまだ提携カフェがありません。「一般カフェ・ファミレス指定」からスタバやコメダ等をご指定ください。
+                            このエリアの公認提携店は準備中です。「自宅訪問」または「一般カフェ・他」から希望の場所を指定できます。
                           </div>
                         ) : (
                           <>
@@ -1283,7 +1731,24 @@ export default function App() {
                           </>
                         )}
                       </div>
-                    ) : (
+                    )}
+
+                    {venueMode === 'home' && (
+                      <div className="space-y-3 bg-[#F9F9F9] p-4 rounded-2xl border border-[#E2DFD7]">
+                        <p className="text-xs font-bold text-[#1E3932]">
+                          自宅訪問を選択中です。最寄り駅や目印・住所メモを入力してください（詳細は承認後チャットでも調整可能）。
+                        </p>
+                        <input
+                          type="text"
+                          value={homeAddressNote}
+                          onChange={(e) => setHomeAddressNote(e.target.value)}
+                          placeholder="例：熊本市中央区黒髪・熊大近くの一軒家（駐車場あり）"
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] bg-white text-sm"
+                        />
+                      </div>
+                    )}
+
+                    {venueMode === 'general' && (
                       <div className="space-y-3 bg-[#F9F9F9] p-4 rounded-2xl border border-[#E2DFD7]">
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                           {GENERAL_STORE_PRESETS.map((chain) => (
@@ -1304,7 +1769,7 @@ export default function App() {
                         </div>
                         <div>
                           <label className="block text-xs font-bold mb-1">
-                            具体的な店舗名（変更・自由入力OK）
+                            具体的な店舗名・スペース名（自由入力OK）
                           </label>
                           <input
                             type="text"
@@ -1325,7 +1790,7 @@ export default function App() {
                     STEP 2
                   </span>
                   <h2 className="text-lg sm:text-xl font-extrabold text-[#1E3932]">
-                    この条件で駆けつけられる講師（{matchedTutors.length}名）
+                    {currentMenu.name}・{studentDateTimeLabel} 対応講師（{matchedTutors.length}名）
                   </h2>
                 </div>
 
@@ -1377,9 +1842,10 @@ export default function App() {
           {studentSubTab === 'bookings' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-5 space-y-3">
-                <h3 className="font-extrabold text-base px-1">予約一覧（{bookings.length}件）</h3>
+                <h3 className="font-extrabold text-base px-1">予約・進行一覧（{bookings.length}件）</h3>
                 {bookings.map((b) => {
                   const tutor = tutors.find((t) => t.id === b.tutorId);
+                  const stMeta = STATUS_META[b.status] || STATUS_META.pending;
                   return (
                     <div
                       key={b.id}
@@ -1390,13 +1856,15 @@ export default function App() {
                           : 'bg-white/85 border-[#E2DFD7]'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-xs mb-1.5">
-                        <span className="font-bold text-[#006241]">
-                          {b.status === 'approved' ? '✓ マッチング成立' : '⏳ 講師承認待ち'}
+                      <div className="flex items-center justify-between text-xs mb-1.5 gap-2">
+                        <span className={`font-extrabold px-2.5 py-0.5 rounded-full ${stMeta.badgeClass}`}>
+                          {stMeta.label}
                         </span>
                         <span className="text-[#1E3932]/60">{b.dateLabel}</span>
                       </div>
-                      <div className="font-extrabold text-sm">{b.storeName}</div>
+                      <div className="font-extrabold text-sm">
+                        {b.subject} ／ {b.storeName}
+                      </div>
                       {b.paidAmount && (
                         <div className="text-[11px] text-[#006241] font-bold mt-0.5">
                           💳 ¥{b.paidAmount.toLocaleString()}（{b.paymentMethod || '事前決済完了'}）
@@ -1419,9 +1887,27 @@ export default function App() {
                     bookings.find((b) => b.id === activeChatBookingId) || bookings[0];
                   if (!selectedBooking) return null;
                   const tutor = tutors.find((t) => t.id === selectedBooking.tutorId);
+                  const stMeta = STATUS_META[selectedBooking.status] || STATUS_META.pending;
 
                   return (
                     <>
+                      <div className="bg-white rounded-3xl p-4 border border-[#E2DFD7] flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="text-[11px] font-bold text-[#1E3932]/65 block">
+                            現在の進行ステータス
+                          </span>
+                          <span
+                            className={`inline-block mt-1 px-3 py-1 rounded-full text-xs font-extrabold ${stMeta.badgeClass}`}
+                          >
+                            {stMeta.label}
+                          </span>
+                        </div>
+                        <div className="text-right text-xs text-[#1E3932]/75">
+                          <div>日時：{selectedBooking.dateLabel}</div>
+                          <div>場所：{selectedBooking.storeName}</div>
+                        </div>
+                      </div>
+
                       {selectedBooking.isPartnerCafe && selectedBooking.couponTitle && (
                         <div className="bg-[#1E3932] text-white rounded-3xl p-5 border border-[#CBA258]">
                           <div className="flex items-start justify-between gap-3">
@@ -1446,33 +1932,16 @@ export default function App() {
                         </div>
                       )}
 
-                      <div className="bg-white rounded-3xl border border-[#E2DFD7] overflow-hidden flex flex-col h-[400px]">
+                      <div className="bg-white rounded-3xl border border-[#E2DFD7] overflow-hidden flex flex-col h-[380px]">
                         <div className="p-4 bg-[#1E3932] text-white flex items-center justify-between">
                           <div>
-                            <div className="font-extrabold text-sm">{selectedBooking.storeName}</div>
+                            <div className="font-extrabold text-sm">
+                              {selectedBooking.subject}（{selectedBooking.storeName}）
+                            </div>
                             <p className="text-xs text-[#D4E9E2]">
                               {selectedBooking.dateLabel} ／ 講師：{tutor?.name}
                             </p>
                           </div>
-                          {selectedBooking.status === 'approved' && (
-                            <button
-                              onClick={() =>
-                                handleUpdateSessionState(
-                                  selectedBooking.id,
-                                  selectedBooking.sessionState === 'scheduled'
-                                    ? 'in_progress'
-                                    : 'completed'
-                                )
-                              }
-                              className="px-3 py-1.5 rounded-full bg-[#00704A] text-white text-xs font-bold"
-                            >
-                              {selectedBooking.sessionState === 'scheduled'
-                                ? 'カフェ到着・指導開始'
-                                : selectedBooking.sessionState === 'in_progress'
-                                  ? '指導終了を報告'
-                                  : '✓ 指導完了済'}
-                            </button>
-                          )}
                         </div>
 
                         <div className="flex-1 p-4 overflow-y-auto space-y-3 bg-[#F9F9F9]">
@@ -1507,29 +1976,30 @@ export default function App() {
                           )}
                         </div>
 
-                        {selectedBooking.status === 'approved' && (
-                          <form
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              handleSendMessage(selectedBooking.id, chatInput, 'student');
-                            }}
-                            className="p-3 bg-white border-t border-[#E2DFD7] flex gap-2"
-                          >
-                            <input
-                              type="text"
-                              value={chatInput}
-                              onChange={(e) => setChatInput(e.target.value)}
-                              placeholder="座席の場所や合流メッセージを入力..."
-                              className="flex-1 px-4 py-2 rounded-full border border-[#CBD5E1] text-sm"
-                            />
-                            <button
-                              type="submit"
-                              className="px-4 py-2 rounded-full bg-[#006241] text-white font-bold text-sm"
+                        {selectedBooking.status !== 'pending' &&
+                          selectedBooking.status !== 'declined' && (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                handleSendMessage(selectedBooking.id, chatInput, 'student');
+                              }}
+                              className="p-3 bg-white border-t border-[#E2DFD7] flex gap-2"
                             >
-                              送信
-                            </button>
-                          </form>
-                        )}
+                              <input
+                                type="text"
+                                value={chatInput}
+                                onChange={(e) => setChatInput(e.target.value)}
+                                placeholder="座席の場所や合流メッセージを入力..."
+                                className="flex-1 px-4 py-2 rounded-full border border-[#CBD5E1] text-sm"
+                              />
+                              <button
+                                type="submit"
+                                className="px-4 py-2 rounded-full bg-[#006241] text-white font-bold text-sm"
+                              >
+                                送信
+                              </button>
+                            </form>
+                          )}
                       </div>
                     </>
                   );
@@ -1544,15 +2014,19 @@ export default function App() {
 
       {userRole === 'tutor' && (() => {
         const activeBookings = bookings.filter((b) => b.status !== 'declined');
-        const confirmedBookings = bookings.filter((b) => b.status === 'approved');
+        const confirmedBookings = bookings.filter((b) =>
+          ['approved', 'on_the_way', 'in_progress', 'completed'].includes(b.status)
+        );
         const pendingBookings = bookings.filter((b) => b.status === 'pending');
+        const currentTutor = tutors[0];
+        const effectiveRate = currentTutor?.hourlyRate || 2200;
 
         const todayExpectedIncome = confirmedBookings.reduce(
-          (sum, b) => sum + tutorHourlyRateInput * (b.hours || 2),
+          (sum, b) => sum + effectiveRate * (b.hours || 2),
           0
         );
         const pendingPotentialIncome = pendingBookings.reduce(
-          (sum, b) => sum + tutorHourlyRateInput * (b.hours || 2),
+          (sum, b) => sum + effectiveRate * (b.hours || 2),
           0
         );
 
@@ -1561,14 +2035,34 @@ export default function App() {
             <div className="bg-gradient-to-r from-[#1E3932] to-[#006241] text-white rounded-3xl p-6 shadow-md border border-[#CBA258]/50">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                  <span className="px-3 py-0.5 rounded-full bg-[#CBA258] text-[#1E3932] text-[11px] font-extrabold">
-                    講師収益ダッシュボード
-                  </span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-3 py-0.5 rounded-full bg-[#CBA258] text-[#1E3932] text-[11px] font-extrabold">
+                      講師収益・稼働ダッシュボード
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTutorOnlineNow((v) => !v);
+                        showToast(
+                          !tutorOnlineNow
+                            ? '「今すぐ受付中（オンライン）」に切り替えました'
+                            : '「受付一時停止」に切り替えました'
+                        );
+                      }}
+                      className={`px-3 py-0.5 rounded-full text-[11px] font-extrabold border ${
+                        tutorOnlineNow
+                          ? 'bg-emerald-400/20 text-emerald-200 border-emerald-300/50'
+                          : 'bg-white/10 text-white/75 border-white/25'
+                      }`}
+                    >
+                      {tutorOnlineNow ? '● 今すぐ受付中（ON）' : '○ 受付停止中（OFF）'}
+                    </button>
+                  </div>
                   <h2 className="text-lg sm:text-xl font-extrabold mt-2">
                     {profile.full_name} 先生の本日の収入予想
                   </h2>
                   <p className="text-xs text-[#D4E9E2] mt-0.5">
-                    マッチング成立済みの指導予定から自動算出（時給 ¥{tutorHourlyRateInput.toLocaleString()} 設定）
+                    設定時給：¥{effectiveRate.toLocaleString()} / 1時間（管理者メニューから個別設定可）
                   </p>
                 </div>
 
@@ -1579,7 +2073,7 @@ export default function App() {
                   </span>
                   {pendingPotentialIncome > 0 && (
                     <span className="text-[11px] text-white/85 block mt-1">
-                      ＋ 承認待ち分：¥{pendingPotentialIncome.toLocaleString()}（承認で確定加算）
+                      ＋ 承認待ち分：¥{pendingPotentialIncome.toLocaleString()}
                     </span>
                   )}
                 </div>
@@ -1589,29 +2083,27 @@ export default function App() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-6 bg-white rounded-3xl p-5 border border-[#E2DFD7] space-y-3">
                 <h3 className="font-extrabold text-base">
-                  届いている指導リクエスト・確定予定（{activeBookings.length}件）
+                  リクエスト承認・当日ステータス進行（{activeBookings.length}件）
                 </h3>
                 {activeBookings.map((b) => {
-                  const estReward = tutorHourlyRateInput * (b.hours || 2);
+                  const estReward = effectiveRate * (b.hours || 2);
+                  const stMeta = STATUS_META[b.status] || STATUS_META.pending;
+
                   return (
                     <div
                       key={b.id}
                       className="p-4 rounded-2xl border border-[#E2DFD7] bg-[#F9F9F9] space-y-2"
                     >
-                      <div className="flex justify-between items-center text-xs font-bold">
+                      <div className="flex justify-between items-center text-xs font-bold gap-2">
                         <span>{b.dateLabel}</span>
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full ${
-                            b.status === 'approved'
-                              ? 'bg-[#D4E9E2] text-[#006241]'
-                              : 'bg-[#CBA258]/30 text-[#8A6421]'
-                          }`}
-                        >
-                          {b.status === 'approved' ? '✓ 承認済（収入確定）' : '⏳ 承認待ち'}
+                        <span className={`px-2.5 py-0.5 rounded-full ${stMeta.badgeClass}`}>
+                          {stMeta.label}
                         </span>
                       </div>
-                      <p className="text-xs font-bold">指定カフェ：{b.storeName}</p>
-                      <p className="text-xs">受講生：{b.studentName} ／ 科目：{b.subject}</p>
+                      <p className="text-xs font-bold">
+                        科目：{b.subject} ／ 場所：{b.storeName}
+                      </p>
+                      <p className="text-xs">受講生：{b.studentName}</p>
                       <p className="text-xs font-extrabold text-[#006241]">
                         この指導の収入見込：¥{estReward.toLocaleString()}（{b.hours || 2}時間）
                       </p>
@@ -1622,13 +2114,46 @@ export default function App() {
                             onClick={() => handleBookingDecision(b.id, 'approved')}
                             className="flex-1 py-2 rounded-full bg-[#006241] text-white font-bold text-xs"
                           >
-                            承認して収入を確定する
+                            承認して確定する
                           </button>
                           <button
                             onClick={() => handleBookingDecision(b.id, 'declined')}
                             className="py-2 px-4 rounded-full bg-white border text-xs font-bold"
                           >
                             辞退
+                          </button>
+                        </div>
+                      )}
+
+                      {b.status === 'approved' && (
+                        <div className="pt-2">
+                          <button
+                            onClick={() => handleAdvanceBookingStatus(b.id, 'on_the_way')}
+                            className="w-full py-2 rounded-full bg-sky-700 text-white font-bold text-xs"
+                          >
+                            🚗 出発しました（講師移動中へ）
+                          </button>
+                        </div>
+                      )}
+
+                      {b.status === 'on_the_way' && (
+                        <div className="pt-2">
+                          <button
+                            onClick={() => handleAdvanceBookingStatus(b.id, 'in_progress')}
+                            className="w-full py-2 rounded-full bg-[#006241] text-white font-bold text-xs"
+                          >
+                            📍 到着・指導開始
+                          </button>
+                        </div>
+                      )}
+
+                      {b.status === 'in_progress' && (
+                        <div className="pt-2">
+                          <button
+                            onClick={() => handleAdvanceBookingStatus(b.id, 'completed')}
+                            className="w-full py-2 rounded-full bg-[#1E3932] text-white font-bold text-xs"
+                          >
+                            ✓ 指導完了にする
                           </button>
                         </div>
                       )}
@@ -1639,40 +2164,73 @@ export default function App() {
 
               <div className="lg:col-span-6 space-y-4">
                 <div className="bg-white rounded-3xl p-5 border border-[#E2DFD7] space-y-3">
-                  <h3 className="font-extrabold text-base">希望時給・移動手段の設定</h3>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold mb-1">1時間あたりの希望時給（円）</label>
-                      <input
-                        type="number"
-                        step={100}
-                        min={1500}
-                        max={6000}
-                        value={tutorHourlyRateInput}
-                        onChange={(e) => setTutorHourlyRateInput(Number(e.target.value) || 2000)}
-                        className="w-full px-3.5 py-2 rounded-2xl border border-[#CBD5E1] text-sm font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold mb-1">主な移動手段</label>
-                      <select
-                        value={tutorTransport}
-                        onChange={(e) => setTutorTransport(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-2xl border border-[#CBD5E1] bg-white text-sm font-bold"
+                  <h3 className="font-extrabold text-base">カレンダーで日付を選んで稼働時間を設定</h3>
+                  <input
+                    type="date"
+                    value={tutorCalendarDateStr}
+                    onChange={(e) => setTutorCalendarDateStr(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-2xl border border-[#006241] bg-white text-sm font-extrabold text-[#1E3932]"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {quickDates.map((qd) => (
+                      <button
+                        key={qd.iso}
+                        type="button"
+                        onClick={() => setTutorCalendarDateStr(qd.iso)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                          tutorCalendarDateStr === qd.iso
+                            ? 'bg-[#006241] text-white border-[#006241]'
+                            : 'bg-[#F9F9F9] text-[#1E3932] border-[#E2DFD7]'
+                        }`}
                       >
-                        <option>自転車・原付</option>
-                        <option>原付バイク</option>
-                        <option>自家用車</option>
-                        <option>市電・バス・徒歩</option>
-                      </select>
-                    </div>
+                        {qd.short}
+                      </button>
+                    ))}
+                  </div>
+
+                  <p className="text-xs font-bold text-[#1E3932]/80 pt-1">
+                    {formatDateShortJp(tutorCalendarDateStr)} の指導可能時間（タップで切替）：
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {TIME_SLOTS.map((slot) => {
+                      const active = activeTutorSlotsForSelectedDate.includes(slot.id);
+                      return (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          onClick={() => handleToggleTutorSlotForDate(slot.id)}
+                          className={`p-2.5 rounded-2xl border text-xs font-bold flex items-center justify-between ${
+                            active
+                              ? 'bg-[#D4E9E2] border-[#006241] text-[#006241]'
+                              : 'bg-[#F9F9F9] border-[#E2DFD7] text-[#1E3932]/60'
+                          }`}
+                        >
+                          <span>{slot.label}</span>
+                          <span>{active ? '✓ 稼働可' : '×'}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
-                <div className="bg-white rounded-3xl p-5 border border-[#E2DFD7]">
-                  <h3 className="font-extrabold text-base mb-3">対応エリア設定</h3>
-                  <div className="space-y-2">
-                    {AREAS.map((area) => {
+                <div className="bg-white rounded-3xl p-5 border border-[#E2DFD7] space-y-3">
+                  <h3 className="font-extrabold text-base">移動手段・対応エリア（熊本県内）</h3>
+                  <div>
+                    <label className="block text-xs font-bold mb-1">主な移動手段</label>
+                    <select
+                      value={tutorTransport}
+                      onChange={(e) => setTutorTransport(e.target.value)}
+                      className="w-full px-3.5 py-2 rounded-2xl border border-[#CBD5E1] bg-white text-sm font-bold"
+                    >
+                      <option>自転車・原付</option>
+                      <option>原付バイク</option>
+                      <option>自家用車</option>
+                      <option>市電・バス・徒歩</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-2 pt-2">
+                    {KUMAMOTO_PREFECTURE_AREAS.map((area) => {
                       const checked = tutorAreas.includes(area.id);
                       return (
                         <div
@@ -1692,34 +2250,6 @@ export default function App() {
                           <span>{area.name}</span>
                           <span>{checked ? '✓' : '○'}</span>
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-3xl p-5 border border-[#E2DFD7]">
-                  <h3 className="font-extrabold text-base mb-3">指導可能な時間帯</h3>
-                  <div className="grid grid-cols-2 gap-2">
-                    {TIME_SLOTS.map((slot) => {
-                      const active = tutorSlots.includes(slot.id);
-                      return (
-                        <button
-                          key={slot.id}
-                          type="button"
-                          onClick={() => {
-                            setTutorSlots((prev) =>
-                              prev.includes(slot.id)
-                                ? prev.filter((id) => id !== slot.id)
-                                : [...prev, slot.id]
-                            );
-                            showToast('稼働スケジュールを更新しました');
-                          }}
-                          className={`p-2.5 rounded-2xl border text-xs font-bold ${
-                            active ? 'bg-[#D4E9E2]/60 border-[#006241]' : 'bg-[#F9F9F9] opacity-60'
-                          }`}
-                        >
-                          {slot.label}
-                        </button>
                       );
                     })}
                   </div>
@@ -1925,14 +2455,20 @@ export default function App() {
               <div className="lg:col-span-5 space-y-5">
                 <div className="bg-[#1E3932] text-white rounded-3xl p-5 space-y-3">
                   <h3 className="font-extrabold text-sm">空き席・タイムセール即時配信</h3>
+                  <input
+                    type="date"
+                    value={flashDateStr}
+                    onChange={(e) => setFlashDateStr(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#142722] text-white text-xs font-bold border border-[#2D5A4C]"
+                  />
                   <select
-                    value={flashDateIndex}
-                    onChange={(e) => setFlashDateIndex(Number(e.target.value))}
+                    value={flashSlotId}
+                    onChange={(e) => setFlashSlotId(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-[#142722] text-white text-xs font-bold"
                   >
-                    {UPCOMING_DATES.map((d, idx) => (
-                      <option key={idx} value={idx}>
-                        {d.label}
+                    {TIME_SLOTS.map((slot) => (
+                      <option key={slot.id} value={slot.id}>
+                        {slot.label}
                       </option>
                     ))}
                   </select>
@@ -2008,7 +2544,7 @@ export default function App() {
         <div className="fixed inset-0 z-50 bg-[#1E3932]/65 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
-              <h3 className="font-extrabold text-lg">カフェ指導の予約・事前決済</h3>
+              <h3 className="font-extrabold text-lg">指導メニューの予約・事前決済</h3>
               <button onClick={() => setConfirmModalTutor(null)} className="text-sm font-bold">
                 ✕
               </button>
@@ -2016,16 +2552,14 @@ export default function App() {
 
             <div className="bg-[#F9F9F9] p-4 rounded-2xl space-y-2 text-sm">
               <div>担当講師：{confirmModalTutor.name}（{confirmModalTutor.university}）</div>
-              <div>希望日時：{currentSchedule.label}</div>
               <div>
-                集合場所：
-                {venueMode === 'partner' && currentPartnerCafe
-                  ? currentPartnerCafe.name
-                  : customStoreName}
+                選択メニュー：{currentMenu.name}（{currentMenu.hours}時間枠）
               </div>
+              <div>希望日時：{studentDateTimeLabel}</div>
+              <div>指導場所：{getResolvedVenueName()}</div>
               <div className="font-extrabold text-base text-[#006241] pt-2 border-t flex justify-between">
-                <span>お支払い合計（2時間分・税込）</span>
-                <span>¥{(confirmModalTutor.hourlyRate * 2).toLocaleString()}</span>
+                <span>お支払い合計（{currentMenu.hours}時間分・税込）</span>
+                <span>¥{(confirmModalTutor.hourlyRate * currentMenu.hours).toLocaleString()}</span>
               </div>
             </div>
 
@@ -2061,7 +2595,7 @@ export default function App() {
               rows={2}
               value={requestNote}
               onChange={(e) => setRequestNote(e.target.value)}
-              placeholder="講師への事前メッセージ（任意）"
+              placeholder="学校の単元や重点的に見てもらいたい点（任意）"
               className="w-full px-3.5 py-2 rounded-2xl border border-[#CBD5E1] text-sm"
             />
 
@@ -2081,7 +2615,7 @@ export default function App() {
               >
                 {paymentProcessing
                   ? '決済処理中...'
-                  : `¥${(confirmModalTutor.hourlyRate * 2).toLocaleString()} を決済して予約する`}
+                  : `¥${(confirmModalTutor.hourlyRate * currentMenu.hours).toLocaleString()} を決済して予約する`}
               </button>
             </div>
           </div>
