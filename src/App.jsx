@@ -40,11 +40,23 @@ const SUBJECT_OPTIONS = [
   '国語',
   '理科',
   '社会',
+  '現代文',
+  '古文・漢文',
+  '数学ⅠA・ⅡB・Ⅲ',
+  '物理',
+  '化学',
+  '生物',
+  '地学',
+  '日本史',
+  '世界史',
+  '地理・公民',
   'プログラミング・情報',
   '中学受験対策',
   '高校受験対策',
   '大学受験・共通テスト',
   '英検・資格対策',
+  '小論文・面接対策',
+  '家庭科・実技・宿題サポート',
 ];
 
 const SERVICE_DURATION_HOURS = 2;
@@ -1538,9 +1550,27 @@ export default function App() {
           </div>
 
           <div>
-            <label className="block text-xs font-extrabold text-[#1E3932] mb-2">
-              指導可能な授業科目（複数選択可）
-            </label>
+            <div className="flex items-center justify-between mb-2">
+              <label className="block text-xs font-extrabold text-[#1E3932]">
+                指導可能な授業科目（複数選択可・全{SUBJECT_OPTIONS.length}科目）
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMyTutorSubjects([...SUBJECT_OPTIONS])}
+                  className="text-[11px] font-bold text-[#00704A] underline"
+                >
+                  すべて選択
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMyTutorSubjects([])}
+                  className="text-[11px] font-bold text-[#1E3932]/70 underline"
+                >
+                  解除
+                </button>
+              </div>
+            </div>
             <div className="flex flex-wrap gap-2">
               {SUBJECT_OPTIONS.map((subj) => {
                 const active = myTutorSubjects.includes(subj);
