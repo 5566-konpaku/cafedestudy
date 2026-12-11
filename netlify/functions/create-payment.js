@@ -1,11 +1,10 @@
-// netlify/functions/create-payment.js
-const Stripe = require('stripe');
+import Stripe from 'stripe';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
   apiVersion: '2024-06-20',
 });
 
-exports.handler = async (event) => {
+export const handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, body: JSON.stringify({ error: 'Method Not Allowed' }) };
   }
@@ -27,7 +26,6 @@ exports.handler = async (event) => {
       };
     }
 
-    // クレジットカード：仮決済（manual capture）で与信枠を確保
     if (paymentMethodType === 'card') {
       const intentParams = {
         amount: Math.round(numericAmount),
@@ -60,7 +58,6 @@ exports.handler = async (event) => {
       };
     }
 
-    // PayPay：即時決済（自動キャプチャー）で決済Intentを作成
     if (paymentMethodType === 'paypay') {
       const paymentIntent = await stripe.paymentIntents.create({
         amount: Math.round(numericAmount),
