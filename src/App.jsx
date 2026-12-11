@@ -16,7 +16,7 @@ import {
 } from './demoData';
 
 const WEEKDAYS_JP = ['日', '月', '火', '水', '木', '金', '土'];
-const PARTNER_PAYOUT_PER_BOOKING = 500;
+const PARTNER_PAYOUT_PER_BOOKING = 0;
 
 const KUMAMOTO_PREFECTURE_AREAS = [
   ...AREAS,
