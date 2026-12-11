@@ -653,7 +653,10 @@ export default function App() {
             <>
               <div className="hidden sm:flex items-center gap-1.5 bg-[#00704A] px-3 py-1 rounded-full text-xs font-bold">
                 <span>
-                  {ROLE_OPTIONS.find((r) => r.id === currentUser.role)?.badge || '会員'}
+                  {(() => {
+                    const matched = ROLE_OPTIONS?.find((r) => r.id === currentUser.role);
+                    return matched?.badge || matched?.title || matched?.label || '会員';
+                  })()}
                 </span>
                 <span>・</span>
                 <span>{currentUser.fullName}</span>
@@ -676,6 +679,8 @@ export default function App() {
   const renderAuthScreen = () => {
     const termsList = getTermsListByRole(selectedRole);
     const activeRoleObj = ROLE_OPTIONS.find((r) => r.id === selectedRole) || ROLE_OPTIONS[0];
+    const activeRoleTitle =
+      activeRoleObj?.title || activeRoleObj?.label || activeRoleObj?.name || '会員';
 
     return (
       <main className="max-w-2xl mx-auto px-4 py-8">
@@ -740,20 +745,25 @@ export default function App() {
                     デモログイン区分（Supabase未接続時用）
                   </label>
                   <div className="grid grid-cols-3 gap-2">
-                    {ROLE_OPTIONS.map((role) => (
-                      <button
-                        key={role.id}
-                        type="button"
-                        onClick={() => setSelectedRole(role.id)}
-                        className={`py-2 px-2 rounded-xl text-xs font-bold border ${
-                          selectedRole === role.id
-                            ? 'bg-[#00704A] text-white border-[#00704A]'
-                            : 'bg-[#F8FAFC] text-[#1E3932] border-[#CBD5E1]'
-                        }`}
-                      >
-                        {role.badge}
-                      </button>
-                    ))}
+                    {ROLE_OPTIONS.map((role) => {
+                      const isSelected = selectedRole === role.id;
+                      const badgeText = role.badge || role.title || role.label || '区分';
+                      return (
+                        <button
+                          key={role.id}
+                          type="button"
+                          onClick={() => setSelectedRole(role.id)}
+                          style={
+                            isSelected
+                              ? { backgroundColor: '#00704A', color: '#FFFFFF', borderColor: '#00704A' }
+                              : { backgroundColor: '#FFFFFF', color: '#1E3932', borderColor: '#CBD5E1' }
+                          }
+                          className="py-2 px-2 rounded-xl text-xs font-bold border"
+                        >
+                          {badgeText}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -775,37 +785,52 @@ export default function App() {
                       1. 登録区分を選択してください
                     </label>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      {ROLE_OPTIONS.map((role) => (
-                        <button
-                          key={role.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedRole(role.id);
-                            setAgreedTerms(false);
-                          }}
-                          className={`p-3 rounded-2xl border text-left transition ${
-                            selectedRole === role.id
-                              ? 'bg-[#1E3932] text-white border-[#1E3932]'
-                              : 'bg-[#F7F9F8] text-[#1E3932] border-[#D4E9E2] hover:border-[#00704A]'
-                          }`}
-                        >
-                          <div className="text-xs font-extrabold">{role.title}</div>
-                          <div
-                            className={`text-[11px] mt-0.5 ${
-                              selectedRole === role.id ? 'text-[#D4E9E2]' : 'text-[#1E3932]/70'
-                            }`}
+                      {(ROLE_OPTIONS || []).map((role) => {
+                        const isSelected = selectedRole === role.id;
+                        const mainLabel =
+                          role.title || role.label || role.name || role.badge || '区分';
+                        const subLabel =
+                          role.subtitle || role.description || role.desc || '';
+
+                        return (
+                          <button
+                            key={role.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedRole(role.id);
+                              setAgreedTerms(false);
+                            }}
+                            style={
+                              isSelected
+                                ? { backgroundColor: '#1E3932', color: '#FFFFFF', borderColor: '#1E3932' }
+                                : { backgroundColor: '#FFFFFF', color: '#1E3932', borderColor: '#00704A' }
+                            }
+                            className="p-3 rounded-2xl border-2 text-left transition shadow-xs"
                           >
-                            {role.subtitle}
-                          </div>
-                        </button>
-                      ))}
+                            <div className="text-xs font-extrabold leading-snug">
+                              {isSelected ? '✓ ' : ''}
+                              {mainLabel}
+                            </div>
+                            {subLabel && (
+                              <div
+                                style={{
+                                  color: isSelected ? '#D4E9E2' : '#334155',
+                                }}
+                                className="text-[11px] mt-0.5 leading-snug"
+                              >
+                                {subLabel}
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="text-xs font-bold text-[#1E3932]">
-                        2. {activeRoleObj.title} 利用規約（必ずスクロールしてご確認ください）
+                        2. {activeRoleTitle} 利用規約（必ずスクロールしてご確認ください）
                       </span>
                     </div>
                     <div className="h-48 overflow-y-auto rounded-2xl border border-[#CBD5E1] bg-[#F8FAFC] p-4 space-y-3 text-xs leading-relaxed text-[#1E3932]">
@@ -826,7 +851,7 @@ export default function App() {
                       className="mt-0.5 w-4 h-4 accent-[#00704A]"
                     />
                     <span className="text-xs font-bold text-[#1E3932]">
-                      上記の「{activeRoleObj.title} 利用規約」の内容を確認し、同意します。
+                      上記の「{activeRoleTitle} 利用規約」の内容を確認し、同意します。
                     </span>
                   </label>
 
@@ -846,7 +871,7 @@ export default function App() {
                 <form onSubmit={handleRegister} className="space-y-4">
                   <div className="flex items-center justify-between bg-[#D4E9E2]/50 px-3.5 py-2 rounded-2xl text-xs">
                     <span className="font-bold text-[#1E3932]">
-                      登録区分：{activeRoleObj.title}（規約同意済み）
+                      登録区分：{activeRoleTitle}（規約同意済み）
                     </span>
                     <button
                       type="button"
