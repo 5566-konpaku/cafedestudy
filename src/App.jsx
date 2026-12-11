@@ -4,7 +4,6 @@ import { supabase, isSupabaseConfigured } from './supabase';
 import * as termsModule from './terms';
 import {
   ROLE_OPTIONS,
-  REGISTER_AREA_OPTIONS,
   DEFAULT_TERMS,
   AREAS,
   TIME_SLOTS,
@@ -20,7 +19,11 @@ const PARTNER_PAYOUT_PER_BOOKING = 0;
 const ADMIN_PIN_CODE = '2026';
 
 const KUMAMOTO_PREFECTURE_AREAS = [
-  ...AREAS,
+  ...(Array.isArray(AREAS) ? AREAS : []).map((a, i) =>
+    typeof a === 'string'
+      ? { id: `area_${i}`, name: a }
+      : { id: a.id || `area_${i}`, name: a.name || a.label || a.title || `エリア${i + 1}` }
+  ),
   { id: 'kumamoto_kita', name: '熊本市北区（植木・龍田・清水）' },
   { id: 'kumamoto_minami', name: '熊本市南区（富合・城南・川尻）' },
   { id: 'uki_ushiro', name: '宇城・宇土・松橋エリア' },
@@ -136,10 +139,12 @@ export default function App() {
   const [selectedRole, setSelectedRole] = useState(ROLE_OPTIONS?.[0]?.id || 'student');
   const [agreedTerms, setAgreedTerms] = useState(false);
 
-  // 登録フォーム項目
+  // 登録フォーム項目（複数エリア対応）
   const [fullName, setFullName] = useState('');
   const [furigana, setFurigana] = useState('');
-  const [areaId, setAreaId] = useState(KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami');
+  const [selectedAreaIds, setSelectedAreaIds] = useState([
+    KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami',
+  ]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
@@ -160,6 +165,7 @@ export default function App() {
       hourlyRateHighSchool: t.hourlyRateHighSchool || (idx === 0 ? 2800 : idx === 1 ? 2300 : 2500),
       teachableGrades: t.teachableGrades || ['elementary', 'junior_high', 'high_school'],
       teachableSubjects: t.teachableSubjects || ['算数・数学', '英語', '理科'],
+      activeAreas: t.activeAreas || KUMAMOTO_PREFECTURE_AREAS.slice(0, 3).map((a) => a.id),
     }))
   );
   const [bookings, setBookings] = useState(() =>
@@ -195,8 +201,10 @@ export default function App() {
   // 講師自身の設定（ログイン中講師用）
   const [myTutorGrades, setMyTutorGrades] = useState(['elementary', 'junior_high', 'high_school']);
   const [myTutorSubjects, setMyTutorSubjects] = useState(['算数・数学', '英語', '理科']);
+  const [myTutorAreas, setMyTutorAreas] = useState(() =>
+    KUMAMOTO_PREFECTURE_AREAS.slice(0, 3).map((a) => a.id)
+  );
   const [myTutorBio, setMyTutorBio] = useState('熊本大学在学中。基礎の定着から定期テスト・受験対策まで丁寧に指導します。');
-  const [myTutorAreaId, setMyTutorAreaId] = useState(KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami');
 
   // 提携カフェ側の管理状態
   const [managedCafeId, setManagedCafeId] = useState(INITIAL_PARTNER_CAFES[0]?.id || '');
@@ -389,6 +397,13 @@ export default function App() {
     }
   };
 
+  // 登録画面の活動エリア複数選択トグル
+  const toggleRegisterArea = (targetId) => {
+    setSelectedAreaIds((prev) =>
+      prev.includes(targetId) ? prev.filter((id) => id !== targetId) : [...prev, targetId]
+    );
+  };
+
   // ログイン処理
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -419,7 +434,7 @@ export default function App() {
           role: selectedRole,
           fullName: fullName.trim() || '熊本太郎',
           furigana: furigana.trim() || 'くまもとたろう',
-          areaId,
+          areaId: selectedAreaIds[0] || KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami',
         });
         showToast('デモモードでログインしました');
       }
@@ -441,9 +456,15 @@ export default function App() {
       setAuthError('利用規約への同意が必要です。');
       return;
     }
+    if (selectedAreaIds.length === 0) {
+      setAuthError('活動・希望エリアを1つ以上選択してください。');
+      return;
+    }
     setAuthError('');
     setAuthNotice('');
     setAuthLoading(true);
+    const primaryAreaId = selectedAreaIds[0] || KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami';
+
     try {
       if (isSupabaseConfigured && supabase) {
         const { data, error } = await supabase.auth.signUp({
@@ -455,7 +476,8 @@ export default function App() {
               role: selectedRole,
               full_name: fullName.trim(),
               furigana: furigana.trim(),
-              area_id: areaId,
+              area_id: primaryAreaId,
+              area_ids: selectedAreaIds,
             },
           },
         });
@@ -468,7 +490,7 @@ export default function App() {
             role: selectedRole,
             fullName: fullName.trim(),
             furigana: furigana.trim(),
-            areaId,
+            areaId: primaryAreaId,
           });
           showToast('新規登録・ログインが完了しました');
         } else {
@@ -481,7 +503,7 @@ export default function App() {
           role: selectedRole,
           fullName: fullName.trim(),
           furigana: furigana.trim(),
-          areaId,
+          areaId: primaryAreaId,
         });
         showToast('デモモードで新規登録が完了しました');
       }
@@ -570,7 +592,7 @@ export default function App() {
     showToast(labelMap[nextStatus] || 'ステータスを更新しました');
   };
 
-  // 講師自身の指導可能学年・科目トグル
+  // 講師自身の指導可能学年・科目・活動エリアトグル
   const toggleMyGrade = (gradeId) => {
     setMyTutorGrades((prev) =>
       prev.includes(gradeId) ? prev.filter((g) => g !== gradeId) : [...prev, gradeId]
@@ -580,6 +602,14 @@ export default function App() {
   const toggleMySubject = (subject) => {
     setMyTutorSubjects((prev) =>
       prev.includes(subject) ? prev.filter((s) => s !== subject) : [...prev, subject]
+    );
+  };
+
+  const toggleMyArea = (targetAreaId) => {
+    setMyTutorAreas((prev) =>
+      prev.includes(targetAreaId)
+        ? prev.filter((id) => id !== targetAreaId)
+        : [...prev, targetAreaId]
     );
   };
 
@@ -926,24 +956,39 @@ export default function App() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold mb-1">活動・希望エリア（熊本県内） *</label>
-                    <select
-                      value={areaId}
-                      onChange={(e) => setAreaId(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-2xl border border-[#CBD5E1] text-sm bg-white"
-                    >
-                      {(REGISTER_AREA_OPTIONS?.length ? REGISTER_AREA_OPTIONS : KUMAMOTO_PREFECTURE_AREAS).map(
-                        (area) => (
-                          <option key={area.id} value={area.id}>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-bold text-[#1E3932]">
+                        活動・希望エリア（熊本県内・複数選択可） *
+                      </label>
+                      <span className="text-[11px] font-bold text-[#00704A]">
+                        {selectedAreaIds.length}エリア選択中
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2 p-3 rounded-2xl border border-[#CBD5E1] bg-[#F8FAFC]">
+                      {KUMAMOTO_PREFECTURE_AREAS.map((area) => {
+                        const isSelected = selectedAreaIds.includes(area.id);
+                        return (
+                          <button
+                            key={area.id}
+                            type="button"
+                            onClick={() => toggleRegisterArea(area.id)}
+                            style={
+                              isSelected
+                                ? { backgroundColor: '#00704A', color: '#FFFFFF', borderColor: '#00704A' }
+                                : { backgroundColor: '#FFFFFF', color: '#1E3932', borderColor: '#CBD5E1' }
+                            }
+                            className="px-3 py-1.5 rounded-full text-xs font-bold border transition"
+                          >
+                            {isSelected ? '✓ ' : ''}
                             {area.name}
-                          </option>
-                        )
-                      )}
-                    </select>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold mb-1">メールアドレス（本登録URL送信先） *</label>
+                    <label className="block text-xs font-bold mb-1">メールアドレス *</label>
                     <input
                       type="email"
                       value={email}
@@ -1049,7 +1094,7 @@ export default function App() {
                 <select
                   value={searchAreaId}
                   onChange={(e) => setSearchAreaId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-2xl border border-[#CBD5E1] text-sm bg-white font-bold"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-[#CBD5E1] text-sm bg-white font-bold text-[#1E3932]"
                 >
                   {KUMAMOTO_PREFECTURE_AREAS.map((area) => (
                     <option key={area.id} value={area.id}>
@@ -1154,7 +1199,7 @@ export default function App() {
                     <select
                       value={selectedPartnerCafeId}
                       onChange={(e) => setSelectedPartnerCafeId(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm bg-white font-bold"
+                      className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm bg-white font-bold text-[#1E3932]"
                     >
                       {filteredPartnerCafes.map((cafe) => (
                         <option key={cafe.id} value={cafe.id}>
@@ -1168,7 +1213,7 @@ export default function App() {
                     <select
                       value={selectedCouponId}
                       onChange={(e) => setSelectedCouponId(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm bg-white"
+                      className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm bg-white text-[#1E3932]"
                     >
                       <option value="">クーポンを選択しない（通常利用）</option>
                       {coupons
@@ -1505,10 +1550,10 @@ export default function App() {
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[#D4E9E2] pb-3">
             <div>
               <h2 className="text-base sm:text-lg font-black text-[#1E3932]">
-                講師マイメニュー：指導可能学年・授業科目の設定
+                講師マイメニュー：指導可能学年・授業科目・活動エリアの設定
               </h2>
               <p className="text-xs text-[#1E3932]/70 mt-0.5">
-                チェックを入れた学年・科目の受講生リクエストのみにマッチング表示されます
+                チェックを入れた学年・科目・エリアの受講生リクエストにマッチング表示されます
               </p>
             </div>
             <div className="bg-[#D4E9E2] px-3 py-1.5 rounded-2xl text-[11px] font-extrabold text-[#1E3932]">
@@ -1593,30 +1638,58 @@ export default function App() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold mb-1">主な活動エリア（熊本県内）</label>
-              <select
-                value={myTutorAreaId}
-                onChange={(e) => setMyTutorAreaId(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-2xl border border-[#CBD5E1] text-sm bg-white"
-              >
-                {KUMAMOTO_PREFECTURE_AREAS.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="block text-xs font-extrabold text-[#1E3932]">
+                主な活動エリア（複数選択可・熊本県内 {myTutorAreas.length}/{KUMAMOTO_PREFECTURE_AREAS.length}エリア選択中）
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMyTutorAreas(KUMAMOTO_PREFECTURE_AREAS.map((a) => a.id))}
+                  className="text-[11px] font-bold text-[#00704A] underline"
+                >
+                  すべて選択
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMyTutorAreas([])}
+                  className="text-[11px] font-bold text-[#1E3932]/70 underline"
+                >
+                  解除
+                </button>
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-bold mb-1">自己PR・指導スタイル</label>
-              <input
-                type="text"
-                value={myTutorBio}
-                onChange={(e) => setMyTutorBio(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-2xl border border-[#CBD5E1] text-sm"
-              />
+            <div className="flex flex-wrap gap-2">
+              {KUMAMOTO_PREFECTURE_AREAS.map((area) => {
+                const active = myTutorAreas.includes(area.id);
+                return (
+                  <button
+                    key={area.id}
+                    type="button"
+                    onClick={() => toggleMyArea(area.id)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+                      active
+                        ? 'bg-[#00704A] text-white border-[#00704A]'
+                        : 'bg-white text-[#1E3932] border-[#CBD5E1]'
+                    }`}
+                  >
+                    {active ? '✓ ' : ''}
+                    {area.name}
+                  </button>
+                );
+              })}
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold mb-1">自己PR・指導スタイル</label>
+            <input
+              type="text"
+              value={myTutorBio}
+              onChange={(e) => setMyTutorBio(e.target.value)}
+              className="w-full px-3.5 py-2 rounded-2xl border border-[#CBD5E1] text-sm"
+            />
           </div>
 
           <button
@@ -1629,15 +1702,17 @@ export default function App() {
                         ...t,
                         teachableGrades: myTutorGrades,
                         teachableSubjects: myTutorSubjects,
+                        activeAreas: myTutorAreas,
+                        bio: myTutorBio,
                       }
                     : t
                 )
               );
-              showToast('指導可能学年・授業科目の設定を保存しました');
+              showToast('指導可能学年・授業科目・活動エリアの設定を保存しました');
             }}
             className="px-5 py-2.5 rounded-full bg-[#00704A] text-white font-extrabold text-xs hover:bg-[#1E3932] transition"
           >
-            指導条件・科目設定を保存する
+            指導条件・科目・エリア設定を保存する
           </button>
         </section>
 
@@ -1684,7 +1759,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => handleUpdateBookingStatus(bk.id, 'cancelled')}
-                        className="px-3 py-2 rounded-full border border-rose-300 text-rose-700 text-xs font-bold"
+                        className="px-3.5 py-2 rounded-full border border-rose-300 text-rose-700 text-xs font-bold"
                       >
                         辞退
                       </button>
