@@ -270,6 +270,10 @@ export default function App() {
   );
   const [coupons, setCoupons] = useState(INITIAL_COUPONS);
 
+  // 店舗側が追加するオリジナル来店特典入力ステート
+  const [customPerkLabel, setCustomPerkLabel] = useState('');
+  const [customPerkTitle, setCustomPerkTitle] = useState('店舗限定来店特典');
+
   // 講師一覧（シフト情報・対応科目・対応エリア付き）
   const [tutors, setTutors] = useState(() =>
     INITIAL_TUTORS.map((t, idx) => ({
@@ -915,6 +919,29 @@ export default function App() {
       );
       return updated;
     });
+  };
+
+  // 提携カフェ側で独自に来店特典を追加し、配信＆受講生クーポン一覧へ即反映
+  const handleAddStoreCoupon = (e) => {
+    e.preventDefault();
+    const trimmedValue = customPerkLabel.trim();
+    if (!trimmedValue) {
+      showToast('来店特典の内容を入力してください（例：アイスコーヒー無料）');
+      return;
+    }
+    const cafe = partnerCafes.find((c) => c.id === managedCafeId) || partnerCafes[0];
+    const newCouponId = `cp_store_${Date.now()}`;
+    const newCoupon = {
+      id: newCouponId,
+      title: (customPerkTitle.trim() || cafe?.name || '店舗特典'),
+      valueText: trimmedValue,
+      active: true,
+    };
+    setCoupons((prev) => [newCoupon, ...prev]);
+    setFlashCouponId(newCouponId);
+    setSelectedCouponId(newCouponId);
+    setCustomPerkLabel('');
+    showToast(`来店特典「${trimmedValue}」を追加して反映しました`);
   };
 
   // 提携カフェによる空き日時・タイムセール即時配信
@@ -2522,10 +2549,10 @@ export default function App() {
           </div>
         </section>
 
-        {/* 学習席枠のコントロール ＆ 空いている日時の即時配信 */}
+        {/* 学習席枠のコントロール ＆ 店舗来店特典の追加・空いている日時の即時配信 */}
         <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-5">
           <h3 className="text-base font-black text-[#1E3932]">
-            学習席受け入れ枠の設定 ＆ 空いている日時の即時配信
+            学習席受け入れ枠の設定 ＆ 来店特典・空き日時の即時配信
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -2561,6 +2588,56 @@ export default function App() {
               />
             </div>
           </div>
+
+          {/* 店舗オリジナル来店特典の登録・反映 */}
+          <form
+            onSubmit={handleAddStoreCoupon}
+            className="p-4 rounded-2xl bg-[#D4E9E2]/40 border border-[#00704A]/30 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold text-[#1E3932]">
+                店舗独自の来店特典を登録・反映（配信＆受講生クーポンへ即反映）
+              </span>
+              <span className="text-[11px] font-bold text-[#00704A]">
+                登録済特典：{coupons.filter((c) => c.active).length}件
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-bold text-[#1E3932] mb-1">
+                  特典名・見出し
+                </label>
+                <input
+                  type="text"
+                  value={customPerkTitle}
+                  onChange={(e) => setCustomPerkTitle(e.target.value)}
+                  placeholder="例：勉強応援サービス"
+                  className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs bg-white font-bold text-[#1E3932]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-bold text-[#1E3932] mb-1">
+                  来店特典の内容 *
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={customPerkLabel}
+                    onChange={(e) => setCustomPerkLabel(e.target.value)}
+                    placeholder="例：アイスコーヒー1杯無料／手作りクッキー1枚サービス"
+                    className="flex-1 px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs bg-white text-[#1E3932]"
+                    required
+                  />
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-[#00704A] hover:bg-[#1E3932] text-white text-xs font-extrabold shrink-0 transition"
+                  >
+                    ＋ 特典を反映
+                  </button>
+                </div>
+              </div>
+            </div>
+          </form>
 
           <form
             onSubmit={handleBroadcastFlashOffer}
