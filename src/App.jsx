@@ -69,6 +69,22 @@ const STUDENT_FEE_BY_GRADE = {
   high_school: 4800,
 };
 
+function normalizeRoleKey(rawRole, index = 0) {
+  const str = String(rawRole || '').toLowerCase();
+  if (str.includes('cafe') || str.includes('store') || str.includes('partner') || str.includes('shop') || str.includes('カフェ') || str.includes('店舗')) {
+    return 'cafe';
+  }
+  if (str.includes('tutor') || str.includes('teacher') || str.includes('instructor') || str.includes('講師')) {
+    return 'tutor';
+  }
+  if (str.includes('student') || str.includes('parent') || str.includes('受講生') || str.includes('保護者')) {
+    return 'student';
+  }
+  if (index === 2) return 'cafe';
+  if (index === 1) return 'tutor';
+  return 'student';
+}
+
 function getTodayDateString() {
   const now = new Date();
   const y = now.getFullYear();
@@ -95,15 +111,20 @@ function formatDateJapanese(dateStr) {
 }
 
 function getTermsListByRole(role) {
-  if (Array.isArray(termsModule.TERMS_BY_ROLE?.[role])) {
-    return termsModule.TERMS_BY_ROLE[role];
+  const normalized = normalizeRoleKey(role);
+  const candidateKeys =
+    normalized === 'cafe'
+      ? ['cafe', 'partner_cafe', 'store', 'partner']
+      : normalized === 'tutor'
+      ? ['tutor', 'teacher', 'instructor']
+      : ['student', 'parent'];
+
+  for (const key of candidateKeys) {
+    if (Array.isArray(termsModule.TERMS_BY_ROLE?.[key])) return termsModule.TERMS_BY_ROLE[key];
+    if (Array.isArray(termsModule.default?.[key])) return termsModule.default[key];
+    if (Array.isArray(DEFAULT_TERMS?.[key])) return DEFAULT_TERMS[key];
   }
-  if (Array.isArray(termsModule.default?.[role])) {
-    return termsModule.default[role];
-  }
-  if (Array.isArray(DEFAULT_TERMS?.[role])) {
-    return DEFAULT_TERMS[role];
-  }
+
   return [
     {
       title: '第1条（サービス目的とマナー）',
@@ -138,7 +159,7 @@ export default function App() {
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
   const [registerStep, setRegisterStep] = useState('terms'); // 'terms' | 'form'
   const [selectedRoleIndex, setSelectedRoleIndex] = useState(0);
-  const [selectedRole, setSelectedRole] = useState(ROLE_OPTIONS?.[0]?.id || 'student');
+  const [selectedRole, setSelectedRole] = useState('student');
   const [agreedTerms, setAgreedTerms] = useState(false);
 
   // 登録フォーム項目（複数エリア対応）
@@ -180,6 +201,14 @@ export default function App() {
       partnerPayout: 0,
     }))
   );
+
+  // 管理者パネルからの新規講師追加フォーム
+  const [newTutorName, setNewTutorName] = useState('');
+  const [newTutorUniversity, setNewTutorUniversity] = useState('熊本大学 教育学部 2年');
+  const [newTutorRateElem, setNewTutorRateElem] = useState(1200);
+  const [newTutorRateJr, setNewTutorRateJr] = useState(1500);
+  const [newTutorRateHigh, setNewTutorRateHigh] = useState(1800);
+  const [newTutorVerified, setNewTutorVerified] = useState(true);
 
   // 受講生向け予約フォーム状態
   const [searchAreaId, setSearchAreaId] = useState(KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami');
@@ -257,7 +286,7 @@ export default function App() {
         setCurrentUser({
           id: user.id,
           email: user.email,
-          role: meta.role || 'student',
+          role: normalizeRoleKey(meta.role),
           fullName: meta.full_name || user.email?.split('@')[0] || 'ゲストユーザー',
           furigana: meta.furigana || '',
           areaId: meta.area_id || KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami',
@@ -272,7 +301,7 @@ export default function App() {
         setCurrentUser({
           id: user.id,
           email: user.email,
-          role: meta.role || 'student',
+          role: normalizeRoleKey(meta.role),
           fullName: meta.full_name || user.email?.split('@')[0] || 'ゲストユーザー',
           furigana: meta.furigana || '',
           areaId: meta.area_id || KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami',
@@ -399,6 +428,33 @@ export default function App() {
     }
   };
 
+  // 管理者による新規講師追加
+  const handleAdminAddTutor = (e) => {
+    e.preventDefault();
+    const trimmedName = newTutorName.trim();
+    if (!trimmedName) {
+      showToast('講師名を入力してください');
+      return;
+    }
+    const createdTutor = {
+      id: `tutor_${Date.now()}`,
+      name: trimmedName,
+      university: newTutorUniversity.trim() || '熊本県内 指導講師',
+      hourlyRate: Number(newTutorRateJr) || 1500,
+      hourlyRateElementary: Number(newTutorRateElem) || 1200,
+      hourlyRateJuniorHigh: Number(newTutorRateJr) || 1500,
+      hourlyRateHighSchool: Number(newTutorRateHigh) || 1800,
+      verified: newTutorVerified,
+      teachableGrades: ['elementary', 'junior_high', 'high_school'],
+      teachableSubjects: [...SUBJECT_OPTIONS],
+      activeAreas: KUMAMOTO_PREFECTURE_AREAS.slice(0, 3).map((a) => a.id),
+    };
+    setTutors((prev) => [...prev, createdTutor]);
+    setSelectedTutorId(createdTutor.id);
+    setNewTutorName('');
+    showToast(`講師「${trimmedName}」を追加しました`);
+  };
+
   // 登録画面の活動エリア複数選択トグル
   const toggleRegisterArea = (targetId) => {
     setSelectedAreaIds((prev) =>
@@ -412,6 +468,7 @@ export default function App() {
     setAuthError('');
     setAuthNotice('');
     setAuthLoading(true);
+    const activeRole = normalizeRoleKey(selectedRole, selectedRoleIndex);
     try {
       if (isSupabaseConfigured && supabase) {
         const { data, error } = await supabase.auth.signInWithPassword({
@@ -423,7 +480,7 @@ export default function App() {
         setCurrentUser({
           id: data.user.id,
           email: data.user.email,
-          role: meta.role || 'student',
+          role: normalizeRoleKey(meta.role),
           fullName: meta.full_name || '登録ユーザー',
           furigana: meta.furigana || '',
           areaId: meta.area_id || KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami',
@@ -433,8 +490,8 @@ export default function App() {
         setCurrentUser({
           id: `demo_${Date.now()}`,
           email: email.trim() || 'demo@cafedestudy.jp',
-          role: selectedRole,
-          fullName: fullName.trim() || '熊本太郎',
+          role: activeRole,
+          fullName: fullName.trim() || (activeRole === 'cafe' ? 'カフェ黒髪' : '熊本太郎'),
           furigana: furigana.trim() || 'くまもとたろう',
           areaId: selectedAreaIds[0] || KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami',
         });
@@ -466,6 +523,7 @@ export default function App() {
     setAuthNotice('');
     setAuthLoading(true);
     const primaryAreaId = selectedAreaIds[0] || KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami';
+    const normalizedRole = normalizeRoleKey(selectedRole, selectedRoleIndex);
 
     try {
       if (isSupabaseConfigured && supabase) {
@@ -475,7 +533,7 @@ export default function App() {
           options: {
             emailRedirectTo: window.location.origin,
             data: {
-              role: selectedRole,
+              role: normalizedRole,
               full_name: fullName.trim(),
               furigana: furigana.trim(),
               area_id: primaryAreaId,
@@ -489,7 +547,7 @@ export default function App() {
           setCurrentUser({
             id: data.session.user.id,
             email: data.session.user.email,
-            role: selectedRole,
+            role: normalizedRole,
             fullName: fullName.trim(),
             furigana: furigana.trim(),
             areaId: primaryAreaId,
@@ -502,7 +560,7 @@ export default function App() {
         setCurrentUser({
           id: `demo_${Date.now()}`,
           email: email.trim(),
-          role: selectedRole,
+          role: normalizedRole,
           fullName: fullName.trim(),
           furigana: furigana.trim(),
           areaId: primaryAreaId,
@@ -510,7 +568,14 @@ export default function App() {
         showToast('デモモードで新規登録が完了しました');
       }
     } catch (err) {
-      setAuthError(err?.message || '新規登録に失敗しました。');
+      const msg = err?.message || '';
+      if (msg.includes('User already registered')) {
+        setAuthError(
+          'このメールアドレスは既に登録済みです。右上の「ログインへ」からログインするか、別のメールアドレスをご使用ください。'
+        );
+      } else {
+        setAuthError(msg || '新規登録に失敗しました。');
+      }
     } finally {
       setAuthLoading(false);
     }
@@ -684,74 +749,83 @@ export default function App() {
   };
 
   // 共通ヘッダー
-  const renderHeader = () => (
-    <header className="bg-[#1E3932] text-white sticky top-0 z-30 shadow-md">
-      <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-full bg-[#00704A] border border-white/30 flex items-center justify-center font-black text-base">
-            C
-          </div>
-          <div>
-            <h1 className="text-base sm:text-lg font-extrabold tracking-tight leading-tight">
-              カフェスタ（Cafe De Study）
-            </h1>
-            <p className="text-[11px] text-[#D4E9E2]">
-              熊本県内の授業科目・場所別マッチング
-            </p>
-          </div>
-        </div>
+  const renderHeader = () => {
+    const userRoleKey = normalizeRoleKey(currentUser?.role);
+    const roleBadgeLabel =
+      userRoleKey === 'cafe' ? '提携カフェ' : userRoleKey === 'tutor' ? '指導講師' : '受講生';
 
-        <div className="flex items-center gap-2">
-          {!currentUser ? (
-            <button
-              type="button"
-              onClick={() => {
-                setAuthError('');
-                setAuthNotice('');
-                if (authMode === 'login') {
-                  setAuthMode('register');
-                  setRegisterStep('terms');
-                  setAgreedTerms(false);
-                } else {
-                  setAuthMode('login');
-                }
-              }}
-              className="px-3.5 py-1.5 rounded-full bg-white text-[#1E3932] font-bold text-xs sm:text-sm hover:bg-[#D4E9E2] transition"
-            >
-              {authMode === 'login' ? '新規登録へ' : 'ログインへ'}
-            </button>
-          ) : (
-            <>
-              <div className="hidden sm:flex items-center gap-1.5 bg-[#00704A] px-3 py-1 rounded-full text-xs font-bold">
-                <span>
-                  {(() => {
-                    const matched = ROLE_OPTIONS?.find((r) => r.id === currentUser.role);
-                    return matched?.badge || matched?.title || matched?.label || '会員';
-                  })()}
-                </span>
-                <span>・</span>
-                <span>{currentUser.fullName}</span>
-              </div>
+    return (
+      <header className="bg-[#1E3932] text-white sticky top-0 z-30 shadow-md">
+        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-full bg-[#00704A] border border-white/30 flex items-center justify-center font-black text-base">
+              C
+            </div>
+            <div>
+              <h1 className="text-base sm:text-lg font-extrabold tracking-tight leading-tight">
+                カフェスタ（Cafe De Study）
+              </h1>
+              <p className="text-[11px] text-[#D4E9E2]">
+                熊本県内の授業科目・場所別マッチング
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {!currentUser ? (
               <button
                 type="button"
-                onClick={handleLogout}
-                className="px-3 py-1.5 rounded-full border border-white/40 text-xs font-bold hover:bg-white/10 transition"
+                onClick={() => {
+                  setAuthError('');
+                  setAuthNotice('');
+                  if (authMode === 'login') {
+                    setAuthMode('register');
+                    setRegisterStep('terms');
+                    setAgreedTerms(false);
+                  } else {
+                    setAuthMode('login');
+                  }
+                }}
+                className="px-3.5 py-1.5 rounded-full bg-white text-[#1E3932] font-bold text-xs sm:text-sm hover:bg-[#D4E9E2] transition"
               >
-                ログアウト
+                {authMode === 'login' ? '新規登録へ' : 'ログインへ'}
               </button>
-            </>
-          )}
+            ) : (
+              <>
+                <div className="hidden sm:flex items-center gap-1.5 bg-[#00704A] px-3 py-1 rounded-full text-xs font-bold">
+                  <span>{roleBadgeLabel}</span>
+                  <span>・</span>
+                  <span>{currentUser.fullName}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="px-3 py-1.5 rounded-full border border-white/40 text-xs font-bold hover:bg-white/10 transition"
+                >
+                  ログアウト
+                </button>
+              </>
+            )}
+          </div>
         </div>
-      </div>
-    </header>
-  );
+      </header>
+    );
+  };
 
   // 未ログイン：ログイン・新規登録画面
   const renderAuthScreen = () => {
-    const termsList = getTermsListByRole(selectedRole);
+    const normalizedRole = normalizeRoleKey(selectedRole, selectedRoleIndex);
+    const termsList = getTermsListByRole(normalizedRole);
     const activeRoleObj = ROLE_OPTIONS?.[selectedRoleIndex] || ROLE_OPTIONS?.[0];
     const activeRoleTitle =
-      activeRoleObj?.title || activeRoleObj?.label || activeRoleObj?.name || '会員';
+      activeRoleObj?.title ||
+      activeRoleObj?.label ||
+      activeRoleObj?.name ||
+      (normalizedRole === 'cafe'
+        ? '提供カフェ店舗'
+        : normalizedRole === 'tutor'
+        ? '指導講師（大学生・社会人）'
+        : '受講生・保護者');
 
     return (
       <main className="max-w-2xl mx-auto px-4 py-8">
@@ -825,7 +899,7 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setSelectedRoleIndex(idx);
-                            if (role.id) setSelectedRole(role.id);
+                            setSelectedRole(normalizeRoleKey(role.id || role.title || role.label, idx));
                           }}
                           style={
                             isSelected
@@ -872,7 +946,7 @@ export default function App() {
                             type="button"
                             onClick={() => {
                               setSelectedRoleIndex(idx);
-                              if (role.id) setSelectedRole(role.id);
+                              setSelectedRole(normalizeRoleKey(role.id || mainLabel, idx));
                               setAgreedTerms(false);
                             }}
                             style={
@@ -960,13 +1034,13 @@ export default function App() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-bold mb-1">
-                        {selectedRole === 'cafe' ? '店舗名・法人名 *' : '氏名（フルネーム） *'}
+                        {normalizedRole === 'cafe' ? '店舗名・法人名 *' : '氏名（フルネーム） *'}
                       </label>
                       <input
                         type="text"
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        placeholder={selectedRole === 'cafe' ? '例：カフェ黒髪' : '例：熊本太郎'}
+                        placeholder={normalizedRole === 'cafe' ? '例：カフェ黒髪' : '例：熊本太郎'}
                         className="w-full px-3.5 py-2.5 rounded-2xl border border-[#CBD5E1] text-sm"
                         required
                       />
@@ -977,7 +1051,7 @@ export default function App() {
                         type="text"
                         value={furigana}
                         onChange={(e) => setFurigana(e.target.value)}
-                        placeholder="例：くまもとたろう"
+                        placeholder={normalizedRole === 'cafe' ? '例：かふぇくろかみ' : '例：くまもとたろう'}
                         className="w-full px-3.5 py-2.5 rounded-2xl border border-[#CBD5E1] text-sm"
                       />
                     </div>
@@ -2093,7 +2167,7 @@ export default function App() {
               <div>
                 <span className="text-[11px] font-extrabold text-[#00704A]">ADMIN CONSOLE</span>
                 <h3 className="text-lg font-black text-[#1E3932]">
-                  運営管理者パネル（日別・月別利益集計 ＆ 講師学年別時給設定）
+                  運営管理者パネル（日別・月別利益集計 ＆ 講師登録・時給設定）
                 </h3>
               </div>
               <div className="flex items-center gap-1.5">
@@ -2191,11 +2265,96 @@ export default function App() {
               </div>
             </div>
 
+            {/* 新規講師の登録フォーム */}
+            <form
+              onSubmit={handleAdminAddTutor}
+              className="p-4 rounded-2xl border border-[#00704A]/40 bg-[#D4E9E2]/30 space-y-3"
+            >
+              <h4 className="text-xs font-extrabold text-[#1E3932]">
+                新規講師の登録（管理者から追加・即座にマッチング反映）
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">講師氏名 *</label>
+                  <input
+                    type="text"
+                    value={newTutorName}
+                    onChange={(e) => setNewTutorName(e.target.value)}
+                    placeholder="例：山田 花子"
+                    className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs bg-white"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">所属・肩書き</label>
+                  <input
+                    type="text"
+                    value={newTutorUniversity}
+                    onChange={(e) => setNewTutorUniversity(e.target.value)}
+                    placeholder="例：熊本大学 教育学部 2年"
+                    className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs bg-white"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div className="bg-white px-2.5 py-1.5 rounded-xl border border-[#CBD5E1] flex items-center justify-between">
+                  <span className="text-[11px] font-bold">小時給¥</span>
+                  <input
+                    type="number"
+                    step={100}
+                    min={0}
+                    value={newTutorRateElem}
+                    onChange={(e) => setNewTutorRateElem(Number(e.target.value) || 0)}
+                    className="w-16 text-right text-xs font-black"
+                  />
+                </div>
+                <div className="bg-white px-2.5 py-1.5 rounded-xl border border-[#CBD5E1] flex items-center justify-between">
+                  <span className="text-[11px] font-bold">中時給¥</span>
+                  <input
+                    type="number"
+                    step={100}
+                    min={0}
+                    value={newTutorRateJr}
+                    onChange={(e) => setNewTutorRateJr(Number(e.target.value) || 0)}
+                    className="w-16 text-right text-xs font-black"
+                  />
+                </div>
+                <div className="bg-white px-2.5 py-1.5 rounded-xl border border-[#CBD5E1] flex items-center justify-between">
+                  <span className="text-[11px] font-bold">高時給¥</span>
+                  <input
+                    type="number"
+                    step={100}
+                    min={0}
+                    value={newTutorRateHigh}
+                    onChange={(e) => setNewTutorRateHigh(Number(e.target.value) || 0)}
+                    className="w-16 text-right text-xs font-black"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <label className="flex items-center gap-1.5 text-xs font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newTutorVerified}
+                    onChange={(e) => setNewTutorVerified(e.target.checked)}
+                    className="w-4 h-4 accent-[#00704A]"
+                  />
+                  <span>学生証・本人確認済みとして登録</span>
+                </label>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-full bg-[#00704A] text-white text-xs font-extrabold hover:bg-[#1E3932] transition"
+                >
+                  ＋ 講師を追加する
+                </button>
+              </div>
+            </form>
+
             {/* 講師ごとの学年別時給（小学生・中学生・高校生）個別設定 */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-extrabold text-[#1E3932]">
-                  講師ごとの学年別時給（小学生・中学生・高校生）個別設定・本人確認
+                  登録済み講師の学年別時給（小学生・中学生・高校生）個別設定・本人確認
                 </h4>
                 <button
                   type="button"
@@ -2264,6 +2423,8 @@ export default function App() {
     );
   };
 
+  const activeDashboardRole = normalizeRoleKey(currentUser?.role);
+
   return (
     <div className="min-h-screen bg-[#F7F9F8] text-[#1E3932] pb-16">
       {renderHeader()}
@@ -2278,9 +2439,9 @@ export default function App() {
         renderAuthScreen()
       ) : (
         <main className="max-w-5xl mx-auto px-4 py-6">
-          {currentUser.role === 'student' && renderStudentDashboard()}
-          {currentUser.role === 'tutor' && renderTutorDashboard()}
-          {currentUser.role === 'cafe' && renderCafeDashboard()}
+          {activeDashboardRole === 'student' && renderStudentDashboard()}
+          {activeDashboardRole === 'tutor' && renderTutorDashboard()}
+          {activeDashboardRole === 'cafe' && renderCafeDashboard()}
 
           {renderEmbeddedAdminSection()}
         </main>
