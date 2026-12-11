@@ -280,9 +280,25 @@ export default function App() {
       teachableGrades: t.teachableGrades || ['elementary', 'junior_high', 'high_school'],
       teachableSubjects:
         idx === 0
-          ? ['算数・数学', '数学ⅠA・ⅡB・Ⅲ', '物理', '化学', '中学受験対策', '高校受験対策', '大学受験・共通テスト']
+          ? [
+              '算数・数学',
+              '数学ⅠA・ⅡB・Ⅲ',
+              '物理',
+              '化学',
+              '中学受験対策',
+              '高校受験対策',
+              '大学受験・共通テスト',
+            ]
           : idx === 1
-          ? ['英語', '国語', '現代文', '古文・漢文', '英検・資格対策', '小論文・面接対策', '小学生全科']
+          ? [
+              '英語',
+              '国語',
+              '現代文',
+              '古文・漢文',
+              '英検・資格対策',
+              '小論文・面接対策',
+              '家庭科・実技・宿題サポート',
+            ]
           : [...SUBJECT_OPTIONS],
       activeAreas: KUMAMOTO_PREFECTURE_AREAS.map((a) => a.id),
       availableShifts: buildInitialTutorShifts(),
@@ -1666,7 +1682,8 @@ export default function App() {
             {/* 指導場所（選択エリアに紐付いた提携カフェが連動） */}
             <div>
               <label className="block text-xs font-extrabold text-[#1E3932] mb-1.5">
-                指導場所のタイプを選択（{KUMAMOTO_PREFECTURE_AREAS.find((a) => a.id === searchAreaId)?.name}）
+                指導場所のタイプを選択（
+                {KUMAMOTO_PREFECTURE_AREAS.find((a) => a.id === searchAreaId)?.name}）
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <button
