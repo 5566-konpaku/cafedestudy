@@ -120,7 +120,8 @@ export default function App() {
   // 認証・画面モード
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
   const [registerStep, setRegisterStep] = useState('terms'); // 'terms' | 'form'
-  const [selectedRole, setSelectedRole] = useState('student');
+  const [selectedRoleIndex, setSelectedRoleIndex] = useState(0);
+  const [selectedRole, setSelectedRole] = useState(ROLE_OPTIONS?.[0]?.id || 'student');
   const [agreedTerms, setAgreedTerms] = useState(false);
 
   // 登録フォーム項目
@@ -678,7 +679,7 @@ export default function App() {
   // 未ログイン：ログイン・新規登録画面
   const renderAuthScreen = () => {
     const termsList = getTermsListByRole(selectedRole);
-    const activeRoleObj = ROLE_OPTIONS.find((r) => r.id === selectedRole) || ROLE_OPTIONS[0];
+    const activeRoleObj = ROLE_OPTIONS?.[selectedRoleIndex] || ROLE_OPTIONS?.[0];
     const activeRoleTitle =
       activeRoleObj?.title || activeRoleObj?.label || activeRoleObj?.name || '会員';
 
@@ -745,14 +746,17 @@ export default function App() {
                     デモログイン区分（Supabase未接続時用）
                   </label>
                   <div className="grid grid-cols-3 gap-2">
-                    {ROLE_OPTIONS.map((role) => {
-                      const isSelected = selectedRole === role.id;
+                    {(ROLE_OPTIONS || []).map((role, idx) => {
+                      const isSelected = idx === selectedRoleIndex;
                       const badgeText = role.badge || role.title || role.label || '区分';
                       return (
                         <button
-                          key={role.id}
+                          key={idx}
                           type="button"
-                          onClick={() => setSelectedRole(role.id)}
+                          onClick={() => {
+                            setSelectedRoleIndex(idx);
+                            if (role.id) setSelectedRole(role.id);
+                          }}
                           style={
                             isSelected
                               ? { backgroundColor: '#00704A', color: '#FFFFFF', borderColor: '#00704A' }
@@ -785,8 +789,8 @@ export default function App() {
                       1. 登録区分を選択してください
                     </label>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      {(ROLE_OPTIONS || []).map((role) => {
-                        const isSelected = selectedRole === role.id;
+                      {(ROLE_OPTIONS || []).map((role, idx) => {
+                        const isSelected = idx === selectedRoleIndex;
                         const mainLabel =
                           role.title || role.label || role.name || role.badge || '区分';
                         const subLabel =
@@ -794,10 +798,11 @@ export default function App() {
 
                         return (
                           <button
-                            key={role.id}
+                            key={idx}
                             type="button"
                             onClick={() => {
-                              setSelectedRole(role.id);
+                              setSelectedRoleIndex(idx);
+                              if (role.id) setSelectedRole(role.id);
                               setAgreedTerms(false);
                             }}
                             style={
