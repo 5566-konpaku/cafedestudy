@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>講師一覧・予約選択｜カフェスタ（Cafe De Study）</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@700;800&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --green-dark: #1d3d2a;
+      --green-main: #234832;
+      --green-soft: #e6efe9;
+      --cream-bg: #f4f1e3;
+      --ivory: #faf8ef;
+      --white: #ffffff;
+      --wood-main: #8b5a2b;
+      --text-main: #262b28;
+      --text-sub: #555e58;
+      --border-soft: #dfd9c5;
+      --radius-lg: 20px;
+      --radius-md: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Noto Sans JP', sans-serif;
+      background: var(--cream-bg);
+      color: var(--text-main);
+      padding-bottom: 56px;
+    }
+
+    h1, h2, h3 { font-family: 'M PLUS Rounded 1c', sans-serif; }
+
+    .header {
+      background: var(--green-main);
+      color: var(--white);
+      padding: 20px 16px;
+      text-align: center;
+    }
+
+    .header h1 { font-size: 1.3rem; font-weight: 800; }
+    .header p { font-size: 0.82rem; color: #dbe8df; margin-top: 4px; }
+
+    .container {
+      max-width: 920px;
+      margin: 20px auto 0;
+      padding: 0 16px;
+    }
+
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+
+    .filter-bar select {
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border-soft);
+      background: var(--white);
+      font-size: 0.88rem;
+      color: var(--text-main);
+    }
+
+    .tutor-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+
+    @media (min-width: 680px) {
+      .tutor-grid { grid-template-columns: 1fr 1fr; }
+    }
+
+    .tutor-card {
+      background: var(--ivory);
+      border: 1.5px solid var(--border-soft);
+      border-radius: var(--radius-lg);
+      padding: 18px;
+      box-shadow: 0 6px 20px rgba(35, 72, 50, 0.07);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .tutor-top {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .tutor-avatar {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 2.5px solid var(--green-main);
+      background: var(--green-soft);
+      flex-shrink: 0;
+    }
+
+    .tutor-name {
+      font-size: 1.05rem;
+      font-weight: 800;
+      color: var(--green-dark);
+    }
+
+    .tutor-univ {
+      font-size: 0.82rem;
+      color: var(--text-sub);
+      margin-top: 2px;
+    }
+
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .badge {
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--green-soft);
+      color: var(--green-main);
+    }
+
+    .badge.area {
+      background: #f5ece0;
+      color: var(--wood-main);
+    }
+
+    .tutor-bio {
+      font-size: 0.85rem;
+      color: var(--text-main);
+      line-height: 1.6;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .card-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn {
+      flex: 1;
+      padding: 10px 12px;
+      border-radius: 11px;
+      font-weight: 700;
+      font-size: 0.86rem;
+      cursor: pointer;
+      border: none;
+    }
+
+    .btn-detail {
+      background: var(--white);
+      color: var(--green-main);
+      border: 1.5px solid var(--green-main);
+    }
+
+    .btn-book {
+      background: var(--green-main);
+      color: var(--white);
+    }
+
+    /* 詳細モーダル */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.48);
+      z-index: 50;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal-box {
+      background: var(--ivory);
+      border-radius: var(--radius-lg);
+      max-width: 520px;
+      width: 100%;
+      max-height: 88vh;
+      overflow-y: auto;
+      padding: 22px;
+      position: relative;
+    }
+
+    .modal-close {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      background: var(--white);
+      border: 1px solid var(--border-soft);
+      border-radius: 999px;
+      width: 34px;
+      height: 34px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .modal-avatar {
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 3px solid var(--green-main);
+      margin-bottom: 10px;
+    }
+
+    .modal-section { margin-top: 14px; font-size: 0.88rem; }
+    .modal-section strong { display: block; color: var(--green-main); margin-bottom: 4px; }
+    .empty-msg { text-align: center; padding: 36px 16px; color: var(--text-sub); }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <h1>講師一覧・予約選択</h1>
+    <p>顔写真・指導科目・対応カフェエリアを確認して講師を選べます</p>
+  </header>
+
+  <main class="container">
+    <div class="filter-bar">
+      <select id="areaFilter">
+        <option value="">すべてのエリア</option>
+        <option value="熊本市中央区">熊本市中央区（熊大周辺・街なか）</option>
+        <option value="熊本市東区">熊本市東区</option>
+        <option value="熊本市北区">熊本市北区</option>
+        <option value="熊本市南区">熊本市南区</option>
+        <option value="熊本市西区">熊本市西区</option>
+        <option value="合志市・菊陽町">合志市・菊陽町</option>
+        <option value="宇城市・益城町">宇城市・益城町</option>
+      </select>
+
+      <select id="gradeFilter">
+        <option value="">すべての対象学年</option>
+        <option value="小学生">小学生</option>
+        <option value="中学生">中学生</option>
+        <option value="高校生">高校生</option>
+        <option value="週末コンパクトスタディプラン">週末コンパクトスタディプラン</option>
+      </select>
+    </div>
+
+    <div id="tutorList" class="tutor-grid">
+      <div class="empty-msg">講師データを読み込み中...</div>
+    </div>
+  </main>
+
+  <!-- 講師詳細モーダル -->
+  <div id="tutorModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-box" id="modalContent"></div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://vwcrflcehefcsxxpaucq.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_Zeya_gOBpKz1BLmyDwNhLw_Bk79_ts3';
+
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    let allTutors = [];
+
+    const fallbackAvatar = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+        <rect width="120" height="120" fill="#e6efe9"/>
+        <circle cx="60" cy="46" r="22" fill="#234832"/>
+        <path d="M22 106c4-22 20-34 38-34s34 12 38 34" fill="#234832"/>
+      </svg>`
+    );
+
+    function escapeHtml(str = '') {
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    async function loadTutors() {
+      const listEl = document.getElementById('tutorList');
+      try {
+        // テスト中は全件取得。承認制にする場合は .eq('status', 'approved') を追加
+        const { data, error } = await supabaseClient
+          .from('tutors')
+          .select('*')
+          .order('created_at', { ascending: false });
+
+        if (error) throw error;
+        allTutors = data || [];
+        renderTutors();
+      } catch (err) {
+        console.error(err);
+        listEl.innerHTML = `<div class="empty-msg">講師一覧の読み込みに失敗しました：${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function renderTutors() {
+      const areaVal = document.getElementById('areaFilter').value;
+      const gradeVal = document.getElementById('gradeFilter').value;
+      const listEl = document.getElementById('tutorList');
+
+      const filtered = allTutors.filter((t) => {
+        const areas = Array.isArray(t.available_areas) ? t.available_areas : [];
+        const grades = Array.isArray(t.target_grades) ? t.target_grades : [];
+        const matchArea = !areaVal || areas.includes(areaVal);
+        const matchGrade = !gradeVal || grades.includes(gradeVal);
+        return matchArea && matchGrade;
+      });
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = '<div class="empty-msg">条件に合う講師が見つかりませんでした。</div>';
+        return;
+      }
+
+      listEl.innerHTML = filtered.map((t) => {
+        const subjects = Array.isArray(t.subjects) ? t.subjects : [];
+        const areas = Array.isArray(t.available_areas) ? t.available_areas : [];
+        const photoSrc = t.avatar_url ? escapeHtml(t.avatar_url) : fallbackAvatar;
+
+        return `
+          <article class="tutor-card">
+            <div>
+              <div class="tutor-top">
+                <img
+                  src="${photoSrc}"
+                  alt="${escapeHtml(t.full_name)}の顔写真"
+                  class="tutor-avatar"
+                  onerror="this.src='${fallbackAvatar}'"
+                />
+                <div>
+                  <div class="tutor-name">${escapeHtml(t.full_name)}</div>
+                  <div class="tutor-univ">${escapeHtml(t.university)} ${escapeHtml(t.faculty)}（${escapeHtml(t.grade)}）</div>
+                </div>
+              </div>
+
+              <div class="badge-row" style="margin-top: 12px;">
+                ${subjects.slice(0, 4).map(s => `<span class="badge">${escapeHtml(s)}</span>`).join('')}
+                ${subjects.length > 4 ? `<span class="badge">+${subjects.length - 4}</span>` : ''}
+              </div>
+
+              <div class="badge-row" style="margin-top: 6px;">
+                ${areas.map(a => `<span class="badge area">${escapeHtml(a)}</span>`).join('')}
+              </div>
+
+              <p class="tutor-bio" style="margin-top: 10px;">${escapeHtml(t.bio)}</p>
+            </div>
+
+            <div class="card-actions">
+              <button type="button" class="btn btn-detail" onclick="openTutorModal('${escapeHtml(t.id)}')">プロフィール詳細</button>
+              <button type="button" class="btn btn-book" onclick="selectTutorForBooking('${escapeHtml(t.id)}')">この講師で予約</button>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    window.openTutorModal = function(tutorId) {
+      const tutor = allTutors.find(item => String(item.id) === String(tutorId));
+      if (!tutor) return;
+
+      const subjects = Array.isArray(tutor.subjects) ? tutor.subjects : [];
+      const grades = Array.isArray(tutor.target_grades) ? tutor.target_grades : [];
+      const areas = Array.isArray(tutor.available_areas) ? tutor.available_areas : [];
+      const photoSrc = tutor.avatar_url ? escapeHtml(tutor.avatar_url) : fallbackAvatar;
+
+      document.getElementById('modalContent').innerHTML = `
+        <button type="button" class="modal-close" onclick="closeTutorModal()" aria-label="閉じる">✕</button>
+        <div style="text-align:center;">
+          <img src="${photoSrc}" alt="${escapeHtml(tutor.full_name)}" class="modal-avatar" onerror="this.src='${fallbackAvatar}'" />
+          <h2>${escapeHtml(tutor.full_name)}</h2>
+          <p class="tutor-univ">${escapeHtml(tutor.university)} ${escapeHtml(tutor.faculty)}（${escapeHtml(tutor.grade)}）</p>
+          ${tutor.high_school ? `<p class="tutor-univ">出身高校：${escapeHtml(tutor.high_school)}</p>` : ''}
+        </div>
+        <div class="modal-section">
+          <strong>指導可能な学年</strong>
+          <div class="badge-row">${grades.map(g => `<span class="badge">${escapeHtml(g)}</span>`).join('')}</div>
+        </div>
+        <div class="modal-section">
+          <strong>指導可能科目</strong>
+          <div class="badge-row">${subjects.map(s => `<span class="badge">${escapeHtml(s)}</span>`).join('')}</div>
+        </div>
+        <div class="modal-section">
+          <strong>対応カフェエリア</strong>
+          <div class="badge-row">${areas.map(a => `<span class="badge area">${escapeHtml(a)}</span>`).join('')}</div>
+        </div>
+        <div class="modal-section">
+          <strong>メッセージ</strong>
+          <p>${escapeHtml(tutor.bio)}</p>
+        </div>
+        <div style="margin-top: 18px;">
+          <button type="button" class="btn btn-book" style="width:100%;" onclick="selectTutorForBooking('${escapeHtml(tutor.id)}')">この講師で予約へ進む</button>
+        </div>
+      `;
+      document.getElementById('tutorModal').classList.add('open');
+    };
+
+    window.closeTutorModal = function() {
+      document.getElementById('tutorModal').classList.remove('open');
+    };
+
+    // 予約画面へ講師IDを引き渡す例（既存予約画面のクエリや状態に合わせて調整してください）
+    window.selectTutorForBooking = function(tutorId) {
+      const tutor = allTutors.find(item => String(item.id) === String(tutorId));
+      if (!tutor) return;
+      sessionStorage.setItem('selectedTutor', JSON.stringify(tutor));
+      window.location.href = `/?tutorId=${encodeURIComponent(tutor.id)}`;
+    };
+
+    document.getElementById('areaFilter').addEventListener('change', renderTutors);
+    document.getElementById('gradeFilter').addEventListener('change', renderTutors);
+    document.getElementById('tutorModal').addEventListener('click', (e) => {
+      if (e.target.id === 'tutorModal') closeTutorModal();
+    });
+
+    loadTutors();
+  </script>
+</body>
+</html>
