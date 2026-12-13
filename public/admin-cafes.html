@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>提携カフェ承認管理 | カフェスタ (Cafe De Study)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="bg-[#F6F1E7] text-[#2C2A25] min-h-screen">
+  <header class="bg-[#23472E] text-white py-5 px-4 shadow">
+    <div class="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-xl sm:text-2xl font-bold">提携カフェ登録・承認管理</h1>
+        <p class="text-xs sm:text-sm text-[#E5DEC9] mt-0.5">カフェスタ（Cafe De Study）パートナー店舗ダッシュボード</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <a href="/"
+          class="bg-[#E8C547] text-[#23472E] font-bold text-xs sm:text-sm px-4 py-2 rounded-full shadow-sm hover:opacity-95 transition">
+          ← トップへ戻る
+        </a>
+        <a href="/admin-tutors.html"
+          class="bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm px-3.5 py-2 rounded-full transition">
+          講師承認管理
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto p-4 sm:p-6 space-y-4">
+    <!-- 運営パスコード認証ゲート -->
+    <section id="authGate" class="max-w-md mx-auto bg-white rounded-2xl shadow-sm border border-[#E5DEC9] p-5 sm:p-6 space-y-4">
+      <div>
+        <h2 class="text-base sm:text-lg font-bold text-[#23472E]">運営パスコード認証</h2>
+        <p class="text-xs text-gray-600 mt-1">提携カフェデータの閲覧・承認を行うには運営パスコードを入力してください。</p>
+      </div>
+      <form id="passcodeForm" class="space-y-3">
+        <div>
+          <label for="adminPasscode" class="block text-xs font-bold mb-1">運営パスコード</label>
+          <input type="password" id="adminPasscode" required placeholder="パスコードを入力"
+            class="w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#23472E]" />
+        </div>
+        <button type="submit"
+          class="w-full bg-[#23472E] hover:bg-[#1B3824] text-white font-bold py-2.5 rounded-xl text-sm transition">
+          認証して管理画面を開く
+        </button>
+        <p id="passcodeError" class="hidden text-xs font-bold text-red-700 bg-red-100 px-3 py-2 rounded-xl">
+          パスコードが正しくありません。
+        </p>
+      </form>
+    </section>
+
+    <!-- 認証後に表示される管理コンテンツ -->
+    <section id="adminDashboard" class="hidden space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl shadow-sm border border-[#E5DEC9] px-4 py-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs sm:text-sm font-bold text-[#23472E]">ステータス絞り込み：</span>
+          <button type="button" data-filter="all" class="status-filter-btn px-3 py-1 rounded-full text-xs font-bold bg-[#23472E] text-white">すべて</button>
+          <button type="button" data-filter="pending" class="status-filter-btn px-3 py-1 rounded-full text-xs font-medium bg-[#FAF8F3] text-[#2C2A25] border border-[#E5DEC9]">pending</button>
+          <button type="button" data-filter="approved" class="status-filter-btn px-3 py-1 rounded-full text-xs font-medium bg-[#FAF8F3] text-[#2C2A25] border border-[#E5DEC9]">approved</button>
+          <button type="button" data-filter="rejected" class="status-filter-btn px-3 py-1 rounded-full text-xs font-medium bg-[#FAF8F3] text-[#2C2A25] border border-[#E5DEC9]">rejected</button>
+        </div>
+        <button type="button" id="lockBtn" class="text-xs text-gray-600 underline hover:text-[#23472E]">
+          ロックする
+        </button>
+      </div>
+
+      <div id="adminList" class="space-y-3"></div>
+      <p id="adminEmpty" class="hidden text-center text-sm text-gray-600 py-8">
+        該当する提携カフェデータがありません。
+      </p>
+    </section>
+  </main>
+
+  <script>
+    const SUPABASE_URL = 'https://vwcrflcehefcsxxpaucq.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_Zeya_gOBpKz1BLmyDwNhLw_Bk79_ts3';
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // admin-tutors.html と同じ運営パスコード照合方式（空欄・未設定では通さない）
+    const ADMIN_PASSCODE = "2026";
+    const AUTH_SESSION_KEY = 'cafesta_admin_cafes_verified';
+
+    const authGate = document.getElementById('authGate');
+    const adminDashboard = document.getElementById('adminDashboard');
+    const passcodeForm = document.getElementById('passcodeForm');
+    const adminPasscodeInput = document.getElementById('adminPasscode');
+    const passcodeError = document.getElementById('passcodeError');
+    const lockBtn = document.getElementById('lockBtn');
+    const adminList = document.getElementById('adminList');
+    const adminEmpty = document.getElementById('adminEmpty');
+
+    let allCafes = [];
+    let currentFilter = 'all';
+
+    function isValidPasscode(input) {
+      if (!ADMIN_PASSCODE || typeof ADMIN_PASSCODE !== 'string' || ADMIN_PASSCODE.length === 0) {
+        return false;
+      }
+      return input === ADMIN_PASSCODE;
+    }
+
+    function unlockDashboard() {
+      sessionStorage.setItem(AUTH_SESSION_KEY, '1');
+      authGate.classList.add('hidden');
+      adminDashboard.classList.remove('hidden');
+      loadAdminCafes();
+    }
+
+    function lockDashboard() {
+      sessionStorage.removeItem(AUTH_SESSION_KEY);
+      adminPasscodeInput.value = '';
+      passcodeError.classList.add('hidden');
+      adminDashboard.classList.add('hidden');
+      authGate.classList.remove('hidden');
+    }
+
+    passcodeForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (isValidPasscode(adminPasscodeInput.value)) {
+        passcodeError.classList.add('hidden');
+        unlockDashboard();
+      } else {
+        passcodeError.classList.remove('hidden');
+      }
+    });
+
+    lockBtn.addEventListener('click', lockDashboard);
+
+    document.querySelectorAll('.status-filter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentFilter = btn.dataset.filter;
+        document.querySelectorAll('.status-filter-btn').forEach((b) => {
+          const active = b.dataset.filter === currentFilter;
+          b.className = active
+            ? 'status-filter-btn px-3 py-1 rounded-full text-xs font-bold bg-[#23472E] text-white'
+            : 'status-filter-btn px-3 py-1 rounded-full text-xs font-medium bg-[#FAF8F3] text-[#2C2A25] border border-[#E5DEC9]';
+        });
+        renderCafes();
+      });
+    });
+
+    async function updateCafeStatus(id, nextStatus) {
+      const { error } = await supabaseClient
+        .from('cafes')
+        .update({ status: nextStatus })
+        .eq('id', id);
+
+      if (error) {
+        alert('ステータス更新に失敗しました: ' + error.message);
+        return;
+      }
+      loadAdminCafes();
+    }
+
+    function renderCafes() {
+      const rows = currentFilter === 'all'
+        ? allCafes
+        : allCafes.filter((r) => (r.status || 'pending') === currentFilter);
+
+      adminList.innerHTML = '';
+      if (rows.length === 0) {
+        adminEmpty.classList.remove('hidden');
+        return;
+      }
+      adminEmpty.classList.add('hidden');
+
+      rows.forEach((row) => {
+        const status = row.status || 'pending';
+        const badgeClass =
+          status === 'approved'
+            ? 'bg-emerald-100 text-emerald-800'
+            : status === 'rejected'
+            ? 'bg-red-100 text-red-700'
+            : 'bg-amber-100 text-amber-800';
+
+        const daysText = Array.isArray(row.available_days) && row.available_days.length
+          ? row.available_days.join('・')
+          : '未設定';
+        const seatsText = row.study_seats != null ? `${row.study_seats}席` : '未設定';
+        const contactParts = [row.email, row.phone].filter(Boolean).join(' ／ ') || '未設定';
+
+        const el = document.createElement('div');
+        el.className = 'bg-white rounded-2xl shadow-sm border border-[#E5DEC9] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4';
+        el.innerHTML = `
+          <div class="flex items-start gap-3.5 min-w-0">
+            ${row.photo_url
+              ? `<img src="${row.photo_url}" alt="${row.store_name || '店舗写真'}" class="w-20 h-16 rounded-xl object-cover border border-[#E5DEC9] shrink-0" />`
+              : `<div class="w-20 h-16 rounded-xl bg-[#EAE2D3] flex items-center justify-center text-xs text-gray-500 shrink-0">写真なし</div>`
+            }
+            <div class="space-y-1 text-xs sm:text-sm min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-bold text-[#23472E]">${row.store_name || '店舗名未設定'}</span>
+                <span class="text-xs px-2.5 py-0.5 rounded-full font-bold ${badgeClass}">${status}</span>
+                ${row.category ? `<span class="text-xs text-gray-500">(${row.category})</span>` : ''}
+              </div>
+              <p class="text-xs"><span class="font-bold">エリア・住所：</span>${row.area || '未設定'} ／ ${row.address || '未設定'}</p>
+              <p class="text-xs"><span class="font-bold">担当者・連絡先：</span>${row.owner_name || '未設定'}（${contactParts}）</p>
+              <p class="text-xs"><span class="font-bold">席数・営業時間：</span>${seatsText} ／ ${row.business_hours || '未設定'}（${daysText}）</p>
+              ${row.order_rule ? `<p class="text-xs text-gray-600"><span class="font-bold">利用ルール：</span>${row.order_rule}</p>` : ''}
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" onclick="updateCafeStatus('${row.id}', 'approved')"
+              class="bg-[#23472E] hover:bg-[#1B3824] text-white text-xs font-bold px-3.5 py-2 rounded-xl transition">
+              承認
+            </button>
+            <button type="button" onclick="updateCafeStatus('${row.id}', 'rejected')"
+              class="bg-gray-200 hover:bg-gray-300 text-gray-800 text-xs font-bold px-3.5 py-2 rounded-xl transition">
+              非承認
+            </button>
+          </div>
+        `;
+        adminList.appendChild(el);
+      });
+    }
+
+    async function loadAdminCafes() {
+      const { data, error } = await supabaseClient
+        .from('cafes')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        adminEmpty.textContent = '読み込みに失敗しました: ' + error.message;
+        adminEmpty.classList.remove('hidden');
+        return;
+      }
+      allCafes = data || [];
+      renderCafes();
+    }
+
+    if (sessionStorage.getItem(AUTH_SESSION_KEY) === '1') {
+      unlockDashboard();
+    }
+  </script>
+</body>
+</html>
