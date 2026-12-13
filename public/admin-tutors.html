@@ -238,6 +238,21 @@
 
     <!-- 管理本体 -->
     <div id="adminPanel" style="display:none;">
+      <div style="background:#fff;border:1px solid #E5DEC9;border-radius:16px;padding:16px;margin-bottom:16px;">
+        <h2 style="color:#23472E;margin:0 0 8px;">月別講師売上一覧</h2>
+        <label style="font-size:12px;font-weight:bold;">対象月：<input type="month" id="salesMonth"></label>
+        <div id="salesSummary" style="margin:10px 0;font-weight:bold;color:#23472E;"></div>
+        <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="background:#FAF8F3;color:#23472E;"><th style="text-align:left;padding:8px;">講師名</th><th style="text-align:left;padding:8px;">完了回数</th><th style="text-align:left;padding:8px;">月間売上</th><th style="text-align:left;padding:8px;">講師報酬（振込額）</th></tr></thead><tbody id="salesBody"></tbody></table></div>
+        <p style="font-size:11px;color:#666;">振込先口座はSupabase管理画面で確認してください（外部公開防止のためここには表示しません）。</p>
+        <details><summary style="cursor:pointer;font-weight:bold;color:#23472E;font-size:13px;">+ 完了指導実績を追加</summary>
+        <form id="addSessionForm" style="display:grid;gap:8px;margin-top:10px;">
+          <select id="sessionTutor" required></select>
+          <input type="date" id="sessionDate" required>
+          <input type="number" id="sessionFee" min="0" required placeholder="受講料（円）">
+          <input type="number" id="sessionPayout" min="0" required placeholder="講師報酬（円）">
+          <button type="submit">実績を保存</button>
+        </form></details>
+      </div>
       <div class="tabs">
         <button type="button" class="tab-btn active" data-filter="pending" onclick="setFilter('pending', this)">承認待ち（pending）</button>
         <button type="button" class="tab-btn" data-filter="approved" onclick="setFilter('approved', this)">公開中（approved）</button>
@@ -344,6 +359,33 @@
       renderAdminList();
     };
 
+
+    async function loadMonthlySales(){
+      const input=document.getElementById('salesMonth');
+      if(!input.value){const n=new Date();input.value=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0');}
+      const month=input.value;
+      const start=month+'-01';
+      const d=new Date(month+'-01T00:00:00'); d.setMonth(d.getMonth()+1);
+      const end=d.toISOString().slice(0,10);
+      const {data,error}=await supabaseClient.from('lesson_sessions').select('tutor_id,student_fee,tutor_payout,status,lesson_date').eq('status','completed').gte('lesson_date',start).lt('lesson_date',end);
+      const body=document.getElementById('salesBody');
+      if(error){body.innerHTML='<tr><td colspan="4">読み込み失敗：'+escapeHtml(error.message)+'</td></tr>';return;}
+      const map={};
+      (data||[]).forEach(r=>{if(!map[r.tutor_id])map[r.tutor_id]={count:0,sales:0,payout:0};map[r.tutor_id].count++;map[r.tutor_id].sales+=Number(r.student_fee||0);map[r.tutor_id].payout+=Number(r.tutor_payout||0);});
+      let ts=0,tp=0,tc=0; body.innerHTML='';
+      Object.keys(map).forEach(id=>{const t=(tutors||[]).find(x=>x.id===id);const name=t?(t.name||t.full_name||'名前未設定'):'名前未設定';const m=map[id];ts+=m.sales;tp+=m.payout;tc+=m.count;body.innerHTML+='<tr><td style="padding:8px;">'+escapeHtml(name)+'</td><td style="padding:8px;">'+m.count+'件</td><td style="padding:8px;">¥'+m.sales.toLocaleString()+'</td><td style="padding:8px;">¥'+m.payout.toLocaleString()+'</td></tr>';});
+      if(!Object.keys(map).length) body.innerHTML='<tr><td colspan="4" style="padding:8px;">選択月の完了指導データはありません。</td></tr>';
+      document.getElementById('salesSummary').textContent='合計売上 ¥'+ts.toLocaleString()+' ／ 講師報酬合計 ¥'+tp.toLocaleString()+' ／ '+tc+'件';
+      const sel=document.getElementById('sessionTutor'); sel.innerHTML='<option value="">講師を選択</option>'+(tutors||[]).map(t=>'<option value="'+t.id+'">'+escapeHtml(t.name||t.full_name||'名前未設定')+'</option>').join('');
+    }
+    document.addEventListener('change',e=>{if(e.target.id==='salesMonth')loadMonthlySales();});
+    document.addEventListener('submit',async e=>{
+      if(e.target.id!=='addSessionForm')return; e.preventDefault();
+      const {error}=await supabaseClient.from('lesson_sessions').insert([{tutor_id:document.getElementById('sessionTutor').value,lesson_date:document.getElementById('sessionDate').value,student_fee:Number(document.getElementById('sessionFee').value||0),tutor_payout:Number(document.getElementById('sessionPayout').value||0),status:'completed'}]);
+      if(error){alert('保存失敗：'+error.message);return;}
+      document.getElementById('salesMonth').value=document.getElementById('sessionDate').value.slice(0,7);
+      loadMonthlySales();
+    });
     async function loadAllTutors() {
       const listEl = document.getElementById('adminList');
       try {
@@ -355,6 +397,7 @@
         if (error) throw error;
         tutors = data || [];
         renderAdminList();
+        loadMonthlySales();
       } catch (err) {
         console.error(err);
         listEl.innerHTML = `<div class="empty">読み込みエラー：${escapeHtml(err.message)}</div>`;
