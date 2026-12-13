@@ -1391,9 +1391,10 @@ export default function App() {
 
     setPaymentProcessing(true);
     let paymentIntentId = `pi_demo_${Date.now()}`;
-    let initialPaymentStatus = paymentMethod === 'paypay' ? 'paypay_paid' : 'authorized';
+    let initialPaymentStatus = paymentMethod === 'paypay' ? 'paypay_paid' : paymentMethod === 'bank' ? 'bank_pending' : 'authorized';
 
     try {
+      if (paymentMethod === 'bank') { initialPaymentStatus = 'bank_pending'; } else {
       const res = await fetch('/.netlify/functions/create-payment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1430,8 +1431,9 @@ export default function App() {
           initialPaymentStatus = 'authorized';
         }
       }
+      }
     } catch (err) {
-      if (STRIPE_PUBLISHABLE_KEY) {
+      if (STRIPE_PUBLISHABLE_KEY && paymentMethod !== 'bank') {
         setPaymentProcessing(false);
         showToast(err?.message || '決済処理中にエラーが発生しました');
         return;
@@ -2751,7 +2753,7 @@ export default function App() {
 
             <div>
               <label className="block text-xs font-extrabold text-[#1E3932] mb-1.5">
-                お支払い方法（クレジットカード／PayPay）
+                お支払い方法（クレジットカード／PayPay／銀行振込）
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
@@ -2781,6 +2783,10 @@ export default function App() {
                   <div className="text-[11px] opacity-90 mt-0.5">
                     予約時に即時決済・キャンセル／辞退時は自動返金
                   </div>
+                </button>
+                <button type="button" onClick={() => setPaymentMethod('bank')} className={`p-3.5 rounded-2xl border text-left transition ${paymentMethod === 'bank' ? 'bg-[#00704A] text-white border-[#00704A]' : 'bg-[#F7F9F8] text-[#1E3932] border-[#CBD5E1]'}`}>
+                  <div className="text-xs font-extrabold">🏦 銀行振込（前払い）</div>
+                  <div className="text-[11px] opacity-90 mt-0.5">公式LINEで振込先を案内・入金確認後に確定</div>
                 </button>
               </div>
             </div>
