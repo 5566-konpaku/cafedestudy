@@ -1589,6 +1589,16 @@ export default function App() {
     showToast(labelMap[nextStatus] || 'ステータスを更新しました');
   };
 
+
+  const handleRateBooking = async (bookingId) => {
+    const stars = Number(window.prompt('講師評価：星を1〜5で入力してください') || 0);
+    if (!(stars >= 1 && stars <= 5)) { showToast('星は1〜5で入力してください'); return; }
+    const comment = window.prompt('一言コメント（任意）') || '';
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from('bookings').update({ rating: stars, rating_comment: comment }).eq('id', bookingId);
+    }
+    showToast('評価を送信しました。ありがとうございます');
+  };
   const toggleMyGrade = (gradeId) => {
     setMyTutorGrades((prev) =>
       prev.includes(gradeId) ? prev.filter((g) => g !== gradeId) : [...prev, gradeId]
@@ -2850,6 +2860,9 @@ export default function App() {
                   <span className="text-xs font-black">
                     ¥{(Number(bk.studentFee) || 4200).toLocaleString()}
                   </span>
+                  {bk.status === 'completed' && (
+                    <button type="button" onClick={() => handleRateBooking(bk.id)} className="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-extrabold">★ 評価する</button>
+                  )}
                   <span
                     className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
                       bk.status === 'confirmed'
