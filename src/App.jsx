@@ -139,7 +139,6 @@ export default function App() {
 
   return (
     <div style={styles.page}>
-      {/* ヘッダー */}
       <header style={styles.header}>
         <div style={styles.headerInner}>
           <a href="/" style={styles.brandLink}>
@@ -159,9 +158,7 @@ export default function App() {
         </div>
       </header>
 
-      {/* メインコンテンツ */}
       <main style={styles.container}>
-        {/* ヒーロー＆公式LINE案内 */}
         <section style={styles.heroCard} id="reasons">
           <span style={styles.kicker}>OFFICIAL LINE</span>
           <h1 style={styles.heroTitle}>まずは公式LINEからお気軽にどうぞ！</h1>
@@ -190,7 +187,6 @@ export default function App() {
           </div>
         </section>
 
-        {/* 予約フォーム */}
         <section style={styles.bookingCard} id="booking">
           <h2 style={styles.sectionTitle}>体験・通常予約フォーム</h2>
           <p style={styles.sectionSub}>
@@ -322,7 +318,6 @@ export default function App() {
           </form>
         </section>
 
-        {/* 公開中講師プレビュー */}
         {approvedTutors.length > 0 && (
           <section style={styles.tutorPreviewCard}>
             <div style={styles.previewHeader}>
@@ -352,7 +347,6 @@ export default function App() {
         )}
       </main>
 
-      {/* フッター */}
       <footer style={styles.footer}>
         <div style={styles.footerInner}>
           <div style={styles.footerBrand}>カフェスタ（Cafe De Study）</div>
