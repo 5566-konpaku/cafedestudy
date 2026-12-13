@@ -127,7 +127,7 @@
     async function loadTutors() {
       const { data, error } = await supabaseClient
         .from('tutors')
-        .select('*')
+        .select('id, name, full_name, university, high_school, grades, subjects, areas, avatar_url, bio, status, created_at')
         .eq('status', 'approved')
         .order('created_at', { ascending: false });
 
