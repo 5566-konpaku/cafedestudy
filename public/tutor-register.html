@@ -409,9 +409,8 @@
   </main>
 
   <script>
-    // ▼ ご自身の Supabase プロジェクトの URL と anon public key に書き換えてください
     const SUPABASE_URL = 'https://vwcrflcehefcsxxpaucq.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_Zeya_g0BpKz1BLmyDwNhLw_Bk79_ts3';
+    const SUPABASE_ANON_KEY = 'sb_publishable_Zeya_g0BpKz1BLmyDwNhLw_Bk79_ts3';
 
     let processedBlob = null;
 
@@ -475,11 +474,6 @@ const SUPABASE_ANON_KEY = 'sb_publishable_Zeya_g0BpKz1BLmyDwNhLw_Bk79_ts3';
     document.getElementById('tutorForm').addEventListener('submit', async (e) => {
       e.preventDefault();
 
-      if (SUPABASE_URL === 'YOUR_SUPABASE_URL' || SUPABASE_ANON_KEY === 'YOUR_SUPABASE_ANON_KEY') {
-        showAlert('error', 'コード内の SUPABASE_URL と SUPABASE_ANON_KEY を設定してください。');
-        return;
-      }
-
       const fullName = document.getElementById('fullName').value.trim();
       const university = document.getElementById('university').value.trim();
       const faculty = document.getElementById('faculty').value.trim();
@@ -508,6 +502,11 @@ const SUPABASE_ANON_KEY = 'sb_publishable_Zeya_g0BpKz1BLmyDwNhLw_Bk79_ts3';
       submitBtn.textContent = 'アップロード・登録中...';
 
       try {
+        if (!window.supabase || typeof window.supabase.createClient !== 'function') {
+          throw new Error('Supabaseライブラリの読み込みに失敗しました。ページを再読み込みしてください。');
+        }
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
         // 1. Supabase Storage に顔写真をアップロード
         const fileName = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
         const { error: uploadError } = await supabaseClient.storage
