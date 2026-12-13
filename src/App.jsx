@@ -434,6 +434,114 @@ function buildDefaultTutorsList() {
   }
 }
 
+
+/**
+ * パスワード再設定ブロック（ログイン画面用）
+ * 使い方: <ForgotPasswordBox supabase={supabase} email={email} />
+ * ※ログインフォーム（<form>）の中に配置するため、内側は <form> ではなく <div> にしている
+ *   （form の入れ子は無効なHTMLで、送信挙動が壊れるため）。
+ */
+function ForgotPasswordBox({ supabase, email = '' }) {
+  const [open, setOpen] = useState(false);
+  const [resetEmail, setResetEmail] = useState(email);
+  const [sending, setSending] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  const handleReset = async () => {
+    setMessage('');
+    setError('');
+
+    const targetEmail = (resetEmail || email).trim();
+    if (!targetEmail) {
+      setError('メールアドレスを入力してください。');
+      return;
+    }
+    if (!supabase?.auth?.resetPasswordForEmail) {
+      setError('現在パスワード再設定を利用できません。');
+      return;
+    }
+
+    setSending(true);
+    try {
+      const redirectTo = `${window.location.origin}/`;
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(targetEmail, {
+        redirectTo,
+      });
+      if (resetError) throw resetError;
+      setMessage('再設定用のメールを送信しました。受信トレイをご確認ください。');
+    } catch (err) {
+      setError(err?.message || '再設定メールの送信に失敗しました。');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 text-xs">
+      <button
+        type="button"
+        onClick={() => {
+          setResetEmail(email || resetEmail);
+          setOpen((prev) => !prev);
+          setMessage('');
+          setError('');
+        }}
+        className="text-[#23472E] underline font-medium hover:opacity-80"
+      >
+        パスワードを忘れた方
+      </button>
+
+      {open && (
+        <div className="mt-2.5 p-3 rounded-xl bg-[#FAF8F3] border border-[#E5DEC9] space-y-2.5 text-left">
+          <p className="font-bold text-[#23472E]">パスワード再設定メールの送信</p>
+          <input
+            type="email"
+            value={resetEmail}
+            onChange={(e) => setResetEmail(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleReset();
+              }
+            }}
+            placeholder="登録済みのメールアドレス"
+            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-[#2C2A25] focus:outline-none focus:border-[#23472E]"
+          />
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleReset}
+              disabled={sending}
+              className="bg-[#23472E] hover:bg-[#1B3824] disabled:opacity-50 text-white font-bold px-3.5 py-1.5 rounded-lg transition"
+            >
+              {sending ? '送信中...' : '再設定メールを送る'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="text-gray-500 hover:underline px-2 py-1"
+            >
+              閉じる
+            </button>
+          </div>
+
+          {message && (
+            <p className="text-[#23472E] font-bold bg-[#E8C547]/30 px-3 py-2 rounded-lg">
+              {message}
+            </p>
+          )}
+          {error && (
+            <p className="text-red-700 font-bold bg-red-100 px-3 py-2 rounded-lg">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const [authMode, setAuthMode] = useState('login');
   const [registerStep, setRegisterStep] = useState('terms');
@@ -1667,6 +1775,10 @@ export default function App() {
               >
                 {authLoading ? 'ログイン処理中...' : 'ログインする'}
               </button>
+
+              {isSupabaseConfigured && (
+                <ForgotPasswordBox supabase={supabase} email={email} />
+              )}
             </form>
           ) : (
             <div>
