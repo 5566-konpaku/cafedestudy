@@ -542,6 +542,170 @@ function ForgotPasswordBox({ supabase, email = '' }) {
   );
 }
 
+/**
+ * 再設定メールのリンクから戻ってきた際の「新しいパスワード入力画面」
+ * App.jsx 内で <RecoveryPasswordModal supabase={supabase} /> のように配置
+ */
+function RecoveryPasswordModal({ supabase, onCompleted }) {
+  const [isRecoveryMode, setIsRecoveryMode] = useState(false);
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [completed, setCompleted] = useState(false);
+
+  useEffect(() => {
+    if (!supabase || !supabase.auth) return;
+
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const queryParams = new URLSearchParams(window.location.search);
+    if (hashParams.get("type") === "recovery" || queryParams.get("type") === "recovery") {
+      setIsRecoveryMode(true);
+      setCompleted(false);
+      setErrorMsg("");
+    }
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setIsRecoveryMode(true);
+        setCompleted(false);
+        setErrorMsg("");
+      }
+    });
+
+    return () => {
+      subscription?.unsubscribe();
+    };
+  }, [supabase]);
+
+  const handleBackToLogin = () => {
+    setIsRecoveryMode(false);
+    setPassword("");
+    setConfirmPassword("");
+    setErrorMsg("");
+    setCompleted(false);
+
+    if (window.location.hash) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+    if (typeof onCompleted === "function") {
+      onCompleted();
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setErrorMsg("");
+
+    if (password.length < 6) {
+      setErrorMsg("パスワードは6文字以上で入力してください。");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setErrorMsg("新しいパスワードと確認用パスワードが一致しません。");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error) throw error;
+      setCompleted(true);
+      setPassword("");
+      setConfirmPassword("");
+    } catch (err) {
+      setErrorMsg(err?.message || "パスワードの変更に失敗しました。もう一度お試しください。");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (!isRecoveryMode) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div className="w-full max-w-md rounded-2xl bg-white border border-[#E5DEC9] p-5 sm:p-6 text-[#2C2A25] shadow-lg space-y-4">
+        <div className="flex items-center justify-between border-b border-[#E5DEC9] pb-3">
+          <h2 className="text-lg font-bold text-[#23472E]">新しいパスワードの設定</h2>
+          <button
+            type="button"
+            onClick={handleBackToLogin}
+            className="text-xs text-gray-500 hover:text-[#23472E] underline"
+          >
+            ログイン画面へ戻る
+          </button>
+        </div>
+
+        {completed ? (
+          <div className="space-y-4 py-2 text-center">
+            <p className="text-sm font-bold text-[#23472E] bg-[#E8C547]/30 border border-[#E8C547] rounded-xl px-4 py-3">
+              パスワードを変更しました
+            </p>
+            <p className="text-xs text-gray-600">
+              新しいパスワードでログイン画面からサインインできます。
+            </p>
+            <button
+              type="button"
+              onClick={handleBackToLogin}
+              className="w-full bg-[#23472E] hover:bg-[#1B3824] text-white font-bold py-2.5 rounded-xl text-sm transition"
+            >
+              ログイン画面に戻る
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-3.5 text-sm">
+            <div>
+              <label htmlFor="newPasswordInput" className="block text-xs font-bold mb-1">
+                新しいパスワード（6文字以上）
+              </label>
+              <input
+                id="newPasswordInput"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="新しいパスワードを入力"
+                required
+                className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#2C2A25] focus:outline-none focus:border-[#23472E]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="confirmPasswordInput" className="block text-xs font-bold mb-1">
+                新しいパスワード（確認用）
+              </label>
+              <input
+                id="confirmPasswordInput"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="もう一度入力してください"
+                required
+                className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-[#2C2A25] focus:outline-none focus:border-[#23472E]"
+              />
+            </div>
+
+            {errorMsg && (
+              <p className="text-xs font-bold text-red-700 bg-red-100 rounded-xl px-3.5 py-2.5">
+                {errorMsg}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full bg-[#23472E] hover:bg-[#1B3824] disabled:opacity-50 text-white font-bold py-3 rounded-xl text-sm transition"
+            >
+              {submitting ? "変更中..." : "パスワードを更新する"}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [authMode, setAuthMode] = useState('login');
   const [registerStep, setRegisterStep] = useState('terms');
@@ -3812,6 +3976,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F7F9F8] text-[#1E3932] pb-16">
+      {isSupabaseConfigured && <RecoveryPasswordModal supabase={supabase} />}
       {renderHeader()}
 
       {toastMessage && (
