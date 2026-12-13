@@ -1527,7 +1527,10 @@ export default function App() {
     const target = bookings.find((b) => b.id === bookingId);
     let nextPaymentStatus = target?.paymentStatus || 'authorized';
 
+    let lessonReport = '';
     if (nextStatus === 'completed') {
+      lessonReport = window.prompt('指導記録を入力してください', '指導内容：\n理解度：\n良かった点：\n次回課題：') || '';
+      if (!lessonReport.trim()) { showToast('指導記録の入力が必要です'); return; }
       try {
         await fetch('/.netlify/functions/capture-payment', {
           method: 'POST',
@@ -1568,7 +1571,7 @@ export default function App() {
     if (isSupabaseConfigured && supabase) {
       await supabase
         .from('bookings')
-        .update({ status: nextStatus, payment_status: nextPaymentStatus })
+        .update({ status: nextStatus, payment_status: nextPaymentStatus, lesson_report: lessonReport })
         .eq('id', bookingId);
     }
 
