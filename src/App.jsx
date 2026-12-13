@@ -2765,6 +2765,14 @@ export default function App() {
               </div>
             </div>
 
+            {paymentMethod === 'bank' && (
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs space-y-1">
+                <div className="font-extrabold">銀行振込（前払い）の振込先</div>
+                <div>PayPay銀行（0033）ビジネス営業部（店番号005）普通 2522246</div>
+                <div>口座名義：結家矢野賞太</div>
+                <div>振込手数料はご負担ください。振込後は公式LINEに【振込完了・お名前・予約日時】を送ってください。入金確認後に予約確定となります。</div>
+              </div>
+            )}
             <div>
               <label className="block text-xs font-extrabold mb-1">
                 指導内容・単元の希望メモ（任意）
