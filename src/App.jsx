@@ -161,12 +161,12 @@ export default function App() {
 
       {/* メインコンテンツ */}
       <main style={styles.container}>
-        {/* ヒーロー＆公式LINE案内（LINE送信メッセージ例ボックスは削除済み） */}
+        {/* ヒーロー＆公式LINE案内 */}
         <section style={styles.heroCard} id="reasons">
           <span style={styles.kicker}>OFFICIAL LINE</span>
-          <h1 style={styles.heroTitle}>まずは公式LINEからお気軽にご相談ください</h1>
+          <h1 style={styles.heroTitle}>まずは公式LINEからお気軽にどうぞ！</h1>
           <p style={styles.heroDesc}>
-            友だち追加後、トーク画面から空き状況の確認・無料学習相談・顔写真付き講師の閲覧案内をお受け取りいただけます。
+            友だち追加後、トーク画面から空き状況の確認・無料学習相談・顔写真付き講師の閲覧案内・コンパクトスタディプランの相談ができます。
           </p>
 
           <div style={styles.ctaRow}>
@@ -177,7 +177,7 @@ export default function App() {
               style={styles.lineCtaBtn}
             >
               <span style={styles.lineBadge}>24時間受付</span>
-              <span>カフェスタ公式LINEを友だち追加</span>
+              <span>カフェスタ公式LINEを友だち追加する</span>
             </a>
 
             <a href="/tutors.html" style={styles.secondaryBtn}>
