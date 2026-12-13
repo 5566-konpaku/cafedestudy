@@ -349,7 +349,7 @@
       try {
         const { data, error } = await supabaseClient
           .from('tutors')
-          .select('*')
+          .select('id, name, full_name, email, university, high_school, grades, subjects, areas, avatar_url, bio, status, created_at')
           .order('created_at', { ascending: false });
 
         if (error) throw error;
