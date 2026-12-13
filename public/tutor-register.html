@@ -44,7 +44,20 @@
       </div>
 
       <!-- 教えられる学年 -->
-      <div>
+            <div class="bg-[#FAF8F3] p-4 rounded-xl border border-[#E5DEC9] space-y-4">
+        <div><h2 class="text-sm font-bold text-[#23472E]">報酬振込用口座情報 <span class="text-red-600">*</span></h2><p class="text-xs text-gray-600 mt-0.5">※報酬振込にのみ使用します。</p></div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div><label class="block text-xs font-bold mb-1">金融機関名 *</label><input id="bank_name" required placeholder="例：肥後銀行" class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm"></div>
+          <div><label class="block text-xs font-bold mb-1">支店名 *</label><input id="branch_name" required placeholder="例：黒髪支店" class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm"></div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div><label class="block text-xs font-bold mb-1">口座種別 *</label><select id="account_type" required class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm"><option value="">選択してください</option><option>普通</option><option>当座</option></select></div>
+          <div><label class="block text-xs font-bold mb-1">口座番号（7桁）*</label><input id="account_number" required pattern="\d{7}" maxlength="7" inputmode="numeric" placeholder="例：1234567" class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm"></div>
+        </div>
+        <div><label class="block text-xs font-bold mb-1">口座名義（カタカナ）*</label><input id="account_holder" required placeholder="例：ヤマダ タロウ" class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm"></div>
+      </div>
+
+<div>
         <span class="block text-sm font-bold mb-1.5">教えられる学年（複数選択可） <span class="text-red-600">*</span></span>
         <div id="gradeChips" class="flex flex-wrap gap-2"></div>
         <p id="gradeError" class="text-xs text-red-600 mt-1 hidden">教えられる学年を1つ以上選択してください。</p>
@@ -285,6 +298,11 @@
           subjects: selectedSubjects,
           areas: selectedAreas,
           avatar_url: avatarUrl,
+          bank_name: document.getElementById('bank_name').value.trim(),
+          branch_name: document.getElementById('branch_name').value.trim(),
+          account_type: document.getElementById('account_type').value,
+          account_number: document.getElementById('account_number').value.trim(),
+          account_holder: document.getElementById('account_holder').value.trim(),
           bio: document.getElementById('bio').value.trim(),
           status: 'pending'
         };
