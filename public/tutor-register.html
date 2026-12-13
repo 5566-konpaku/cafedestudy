@@ -111,6 +111,13 @@
       margin-bottom: 6px;
     }
 
+    .sub-label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text-sub);
+      margin: 10px 0 6px;
+    }
+
     .req {
       background: var(--wood-main);
       color: var(--white);
@@ -360,25 +367,47 @@
             <label class="pill-check"><input type="checkbox" value="小学生" /><span>小学生</span></label>
             <label class="pill-check"><input type="checkbox" value="中学生" checked /><span>中学生</span></label>
             <label class="pill-check"><input type="checkbox" value="高校生" /><span>高校生</span></label>
-            <label class="pill-check"><input type="checkbox" value="コンパクトスタディプラン" /><span>週末コンパクトスタディプラン</span></label>
+            <label class="pill-check"><input type="checkbox" value="週末コンパクトスタディプラン" /><span>週末コンパクトスタディプラン</span></label>
           </div>
         </div>
 
-        <!-- 指導科目 -->
+        <!-- 指導科目（全科目網羅） -->
         <div class="field">
           <label class="field-label">指導可能科目（複数選択可） <span class="req">必須</span></label>
+
+          <div class="sub-label">全科目一覧</div>
           <div class="pill-group" id="subjectsGroup">
-            <label class="pill-check"><input type="checkbox" value="算数・数学" /><span>算数・数学</span></label>
-            <label class="pill-check"><input type="checkbox" value="高校数学（数I〜III）" /><span>高校数学（数I〜III）</span></label>
-            <label class="pill-check"><input type="checkbox" value="英語" /><span>英語</span></label>
-            <label class="pill-check"><input type="checkbox" value="国語・現代文" /><span>国語・現代文</span></label>
-            <label class="pill-check"><input type="checkbox" value="古典（古文・漢文）" /><span>古典（古文・漢文）</span></label>
-            <label class="pill-check"><input type="checkbox" value="理科" /><span>理科</span></label>
+            <label class="pill-check"><input type="checkbox" value="算数" /><span>算数</span></label>
+            <label class="pill-check"><input type="checkbox" value="中学数学" /><span>中学数学</span></label>
+            <label class="pill-check"><input type="checkbox" value="高校数学（数I・A）" /><span>高校数学（数I・A）</span></label>
+            <label class="pill-check"><input type="checkbox" value="高校数学（数II・B・C）" /><span>高校数学（数II・B・C）</span></label>
+            <label class="pill-check"><input type="checkbox" value="高校数学（数III）" /><span>高校数学（数III）</span></label>
+
+            <label class="pill-check"><input type="checkbox" value="英語（小・中）" /><span>英語（小・中）</span></label>
+            <label class="pill-check"><input type="checkbox" value="高校英語・英文法・長文" /><span>高校英語・英文法・長文</span></label>
+
+            <label class="pill-check"><input type="checkbox" value="国語（小・中）" /><span>国語（小・中）</span></label>
+            <label class="pill-check"><input type="checkbox" value="現代文" /><span>現代文</span></label>
+            <label class="pill-check"><input type="checkbox" value="古文" /><span>古文</span></label>
+            <label class="pill-check"><input type="checkbox" value="漢文" /><span>漢文</span></label>
+
+            <label class="pill-check"><input type="checkbox" value="理科（小・中）" /><span>理科（小・中）</span></label>
             <label class="pill-check"><input type="checkbox" value="物理" /><span>物理</span></label>
             <label class="pill-check"><input type="checkbox" value="化学" /><span>化学</span></label>
             <label class="pill-check"><input type="checkbox" value="生物" /><span>生物</span></label>
-            <label class="pill-check"><input type="checkbox" value="社会（地理・歴史・公民）" /><span>社会</span></label>
-            <label class="pill-check"><input type="checkbox" value="英検・資格対策" /><span>英検・資格対策</span></label>
+            <label class="pill-check"><input type="checkbox" value="地学" /><span>地学</span></label>
+
+            <label class="pill-check"><input type="checkbox" value="社会（小・中）" /><span>社会（小・中）</span></label>
+            <label class="pill-check"><input type="checkbox" value="地理" /><span>地理</span></label>
+            <label class="pill-check"><input type="checkbox" value="日本史" /><span>日本史</span></label>
+            <label class="pill-check"><input type="checkbox" value="世界史" /><span>世界史</span></label>
+            <label class="pill-check"><input type="checkbox" value="公共・政治経済・倫理" /><span>公共・政治経済・倫理</span></label>
+            <label class="pill-check"><input type="checkbox" value="情報" /><span>情報</span></label>
+
+            <label class="pill-check"><input type="checkbox" value="英検対策" /><span>英検対策</span></label>
+            <label class="pill-check"><input type="checkbox" value="漢検・数検対策" /><span>漢検・数検対策</span></label>
+            <label class="pill-check"><input type="checkbox" value="定期テスト・受験対策全般" /><span>定期テスト・受験対策全般</span></label>
+            <label class="pill-check"><input type="checkbox" value="宿題サポート・自習伴走" /><span>宿題サポート・自習伴走</span></label>
           </div>
         </div>
 
@@ -410,7 +439,7 @@
 
   <script>
     const SUPABASE_URL = 'https://vwcrflcehefcsxxpaucq.supabase.co';
-    const SUPABASE_ANON_KEY = 'sb_publishable_Zeya_g0BpKz1BLmyDwNhLw_Bk79_ts3';
+    const SUPABASE_ANON_KEY = 'sb_publishable_Zeya_gOBpKz1BLmyDwNhLw_Bk79_ts3';
 
     let processedBlob = null;
 
