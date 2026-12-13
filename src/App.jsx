@@ -2501,18 +2501,6 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPlaceType('home_visit')}
-                  className={`p-3 rounded-2xl border text-left transition ${
-                    placeType === 'home_visit'
-                      ? 'bg-[#00704A] text-white border-[#00704A]'
-                      : 'bg-[#F7F9F8] text-[#1E3932] border-[#CBD5E1]'
-                  }`}
-                >
-                  <div className="text-xs font-extrabold">🏠 自宅訪問</div>
-                  <div className="text-[11px] opacity-85 mt-0.5">ご自宅リビング等でマンツーマン</div>
-                </button>
-                <button
-                  type="button"
                   onClick={() => setPlaceType('general_cafe')}
                   className={`p-3 rounded-2xl border text-left transition ${
                     placeType === 'general_cafe'
@@ -2593,20 +2581,6 @@ export default function App() {
                 </div>
               )}
 
-              {placeType === 'home_visit' && (
-                <div className="mt-3 p-3.5 rounded-2xl bg-[#F8FAFC] border border-[#CBD5E1]">
-                  <label className="block text-xs font-bold mb-1">
-                    訪問先のご住所・最寄り目印（承認された講師のみに公開）
-                  </label>
-                  <input
-                    type="text"
-                    value={visitAddress}
-                    onChange={(e) => setVisitAddress(e.target.value)}
-                    placeholder="例：熊本市中央区黒髪2丁目付近（駐車スペース1台あり）"
-                    className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm"
-                  />
-                </div>
-              )}
 
               {placeType === 'general_cafe' && (
                 <div className="mt-3 p-3.5 rounded-2xl bg-[#F8FAFC] border border-[#CBD5E1] space-y-2">
