@@ -447,6 +447,7 @@
               <p><strong>メッセージ：</strong>${escapeHtml(t.bio || '')}</p>
             </div>
 
+            <div style="margin:10px 0;"><label style="font-size:12px;font-weight:bold;">顔写真を追加・変更 <input type="file" accept="image/*" onchange="uploadTutorAvatar('${escapeHtml(t.id)}', this)"></label></div>
             <div class="action-row">
               <button
                 type="button"
@@ -478,6 +479,18 @@
       }).join('');
     }
 
+
+    window.uploadTutorAvatar = async function(tutorId, input){
+      const file=input.files && input.files[0]; if(!file) return;
+      const ext=(file.name.split('.').pop()||'jpg').toLowerCase();
+      const path=tutorId+'/'+Date.now()+'.'+ext;
+      const {error:upErr}=await supabaseClient.storage.from('tutor-avatars').upload(path,file,{upsert:true});
+      if(upErr){alert('写真アップロード失敗：'+upErr.message);return;}
+      const {data}=supabaseClient.storage.from('tutor-avatars').getPublicUrl(path);
+      const {error}=await supabaseClient.from('tutors').update({avatar_url:data.publicUrl}).eq('id',tutorId);
+      if(error){alert('写真保存失敗：'+error.message);return;}
+      loadAllTutors();
+    };
     window.updateTutorStatus = async function(tutorId, nextStatus) {
       const card = document.getElementById(`card-${tutorId}`);
       const buttons = card ? card.querySelectorAll('button') : [];
