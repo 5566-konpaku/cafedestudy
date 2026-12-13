@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>講師承認管理｜カフェスタ（Cafe De Study）運営</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@700;800&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --green-dark: #1d3d2a;
+      --green-main: #234832;
+      --green-soft: #e6efe9;
+      --cream-bg: #f4f1e3;
+      --ivory: #faf8ef;
+      --white: #ffffff;
+      --wood-main: #8b5a2b;
+      --warn-bg: #fff8e1;
+      --warn-text: #8d6e00;
+      --ok-bg: #e8f5e9;
+      --ok-text: #1b5e20;
+      --ng-bg: #ffebee;
+      --ng-text: #c62828;
+      --text-main: #262b28;
+      --text-sub: #555e58;
+      --border-soft: #dfd9c5;
+      --radius-lg: 20px;
+      --radius-md: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Noto Sans JP', sans-serif;
+      background: var(--cream-bg);
+      color: var(--text-main);
+      padding-bottom: 64px;
+    }
+
+    h1, h2, h3 { font-family: 'M PLUS Rounded 1c', sans-serif; }
+
+    .header {
+      background: var(--green-dark);
+      color: var(--white);
+      padding: 18px 16px;
+      text-align: center;
+    }
+
+    .header h1 { font-size: 1.25rem; font-weight: 800; }
+    .header p { font-size: 0.8rem; color: #dbe8df; margin-top: 4px; }
+
+    .container {
+      max-width: 860px;
+      margin: 18px auto 0;
+      padding: 0 14px;
+    }
+
+    .lock-card {
+      max-width: 400px;
+      margin: 36px auto;
+      background: var(--ivory);
+      border: 1.5px solid var(--border-soft);
+      border-radius: var(--radius-lg);
+      padding: 24px 20px;
+      text-align: center;
+      box-shadow: 0 8px 24px rgba(29, 61, 42, 0.08);
+    }
+
+    .lock-card input {
+      width: 100%;
+      padding: 11px 13px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border-soft);
+      background: var(--white);
+      font-size: 1rem;
+      text-align: center;
+      margin: 12px 0;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    .tab-btn {
+      padding: 9px 14px;
+      border-radius: 999px;
+      border: 1.5px solid var(--border-soft);
+      background: var(--white);
+      color: var(--text-sub);
+      font-weight: 700;
+      font-size: 0.84rem;
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      background: var(--green-main);
+      color: var(--white);
+      border-color: var(--green-main);
+    }
+
+    .admin-card {
+      background: var(--ivory);
+      border: 1.5px solid var(--border-soft);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      margin-bottom: 14px;
+      box-shadow: 0 6px 18px rgba(29, 61, 42, 0.06);
+    }
+
+    .top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .profile-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .avatar {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 2px solid var(--green-main);
+      background: var(--green-soft);
+      flex-shrink: 0;
+    }
+
+    .name { font-size: 1.02rem; font-weight: 800; color: var(--green-dark); }
+    .sub { font-size: 0.8rem; color: var(--text-sub); }
+
+    .status-pill {
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 800;
+    }
+
+    .status-pending { background: var(--warn-bg); color: var(--warn-text); }
+    .status-approved { background: var(--ok-bg); color: var(--ok-text); }
+    .status-rejected { background: var(--ng-bg); color: var(--ng-text); }
+
+    .detail-box {
+      margin-top: 12px;
+      font-size: 0.84rem;
+      color: var(--text-main);
+      background: var(--white);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      border: 1px solid var(--border-soft);
+    }
+
+    .detail-box p + p { margin-top: 6px; }
+
+    .action-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      flex: 1;
+      min-width: 120px;
+      padding: 11px 14px;
+      border-radius: 11px;
+      border: none;
+      font-weight: 800;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+
+    .btn-approve {
+      background: var(--green-main);
+      color: var(--white);
+    }
+
+    .btn-pending {
+      background: #fff3cd;
+      color: #664d03;
+      border: 1px solid #ffecb5;
+    }
+
+    .btn-reject {
+      background: var(--white);
+      color: var(--ng-text);
+      border: 1.5px solid #ef9a9a;
+    }
+
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--green-dark);
+      color: var(--white);
+      padding: 11px 18px;
+      border-radius: 999px;
+      font-size: 0.86rem;
+      font-weight: 700;
+      z-index: 100;
+      display: none;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    }
+
+    .toast.show { display: block; }
+    .empty { text-align: center; padding: 36px 16px; color: var(--text-sub); }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <h1>☕ カフェスタ 講師承認管理</h1>
+    <p>登録された講師プロフィールを確認し、ワンクリックで予約画面へ公開・非公開を切り替えます</p>
+  </header>
+
+  <main class="container">
+    <!-- 簡易運営パスコード画面（必要に応じて ADMIN_PASSCODE を変更してください） -->
+    <div id="lockScreen" class="lock-card">
+      <h2>運営パスコード入力</h2>
+      <p class="sub" style="margin-top:6px;">講師の顔写真・本名を含む管理画面です</p>
+      <input type="password" id="passcodeInput" placeholder="パスコードを入力" />
+      <button type="button" class="btn btn-approve" style="width:100%;" onclick="unlockAdmin()">管理画面を開く</button>
+      <p id="lockError" style="color:#c62828;font-size:0.8rem;margin-top:8px;"></p>
+    </div>
+
+    <!-- 管理本体 -->
+    <div id="adminPanel" style="display:none;">
+      <div class="tabs">
+        <button type="button" class="tab-btn active" data-filter="pending" onclick="setFilter('pending', this)">承認待ち（pending）</button>
+        <button type="button" class="tab-btn" data-filter="approved" onclick="setFilter('approved', this)">公開中（approved）</button>
+        <button type="button" class="tab-btn" data-filter="rejected" onclick="setFilter('rejected', this)">非公開・却下（rejected）</button>
+        <button type="button" class="tab-btn" data-filter="all" onclick="setFilter('all', this)">すべて</button>
+      </div>
+
+      <div id="adminList">
+        <div class="empty">読み込み中...</div>
+      </div>
+    </div>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const SUPABASE_URL = 'https://vwcrflcehefcsxxpaucq.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_Zeya_gOBpKz1BLmyDwNhLw_Bk79_ts3';
+    // 運営用パスコード（変更したい場合は下の数字を書き換えてください）
+    const ADMIN_PASSCODE = '2026';
+
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    let tutors = [];
+    let currentFilter = 'pending';
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2400);
+    }
+
+    function escapeHtml(str = '') {
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    window.unlockAdmin = function() {
+      const input = document.getElementById('passcodeInput').value;
+      if (input === ADMIN_PASSCODE) {
+        sessionStorage.setItem('cafesta_admin_ok', '1');
+        document.getElementById('lockScreen').style.display = 'none';
+        document.getElementById('adminPanel').style.display = 'block';
+        loadAllTutors();
+      } else {
+        document.getElementById('lockError').textContent = 'パスコードが違います。';
+      }
+    };
+
+    document.getElementById('passcodeInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') unlockAdmin();
+    });
+
+    if (sessionStorage.getItem('cafesta_admin_ok') === '1') {
+      document.getElementById('lockScreen').style.display = 'none';
+      document.getElementById('adminPanel').style.display = 'block';
+      loadAllTutors();
+    }
+
+    window.setFilter = function(filter, btnEl) {
+      currentFilter = filter;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      if (btnEl) btnEl.classList.add('active');
+      renderAdminList();
+    };
+
+    async function loadAllTutors() {
+      const listEl = document.getElementById('adminList');
+      try {
+        const { data, error } = await supabaseClient
+          .from('tutors')
+          .select('*')
+          .order('created_at', { ascending: false });
+
+        if (error) throw error;
+        tutors = data || [];
+        renderAdminList();
+      } catch (err) {
+        console.error(err);
+        listEl.innerHTML = `<div class="empty">読み込みエラー：${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function statusBadge(status) {
+      if (status === 'approved') return '<span class="status-pill status-approved">公開中（approved）</span>';
+      if (status === 'rejected') return '<span class="status-pill status-rejected">非公開・却下（rejected）</span>';
+      return '<span class="status-pill status-pending">承認待ち（pending）</span>';
+    }
+
+    function renderAdminList() {
+      const listEl = document.getElementById('adminList');
+      const filtered = currentFilter === 'all'
+        ? tutors
+        : tutors.filter(t => (t.status || 'pending') === currentFilter);
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = '<div class="empty">該当する講師データはいません。</div>';
+        return;
+      }
+
+      listEl.innerHTML = filtered.map((t) => {
+        const subjects = Array.isArray(t.subjects) ? t.subjects.join(' / ') : '';
+        const grades = Array.isArray(t.target_grades) ? t.target_grades.join(' / ') : '';
+        const areas = Array.isArray(t.available_areas) ? t.available_areas.join(' / ') : '';
+
+        return `
+          <article class="admin-card" id="card-${escapeHtml(t.id)}">
+            <div class="top-row">
+              <div class="profile-left">
+                <img src="${escapeHtml(t.avatar_url || '')}" alt="${escapeHtml(t.full_name)}" class="avatar" />
+                <div>
+                  <div class="name">${escapeHtml(t.full_name)}</div>
+                  <div class="sub">${escapeHtml(t.university)} ${escapeHtml(t.faculty)}（${escapeHtml(t.grade)}）</div>
+                  ${t.high_school ? `<div class="sub">出身高：${escapeHtml(t.high_school)}</div>` : ''}
+                </div>
+              </div>
+              ${statusBadge(t.status || 'pending')}
+            </div>
+
+            <div class="detail-box">
+              <p><strong>対象学年：</strong>${escapeHtml(grades || '未設定')}</p>
+              <p><strong>指導科目：</strong>${escapeHtml(subjects || '未設定')}</p>
+              <p><strong>対応エリア：</strong>${escapeHtml(areas || '未設定')}</p>
+              <p><strong>メッセージ：</strong>${escapeHtml(t.bio || '')}</p>
+            </div>
+
+            <div class="action-row">
+              <button
+                type="button"
+                class="btn btn-approve"
+                onclick="updateTutorStatus('${escapeHtml(t.id)}', 'approved')"
+                ${t.status === 'approved' ? 'disabled' : ''}
+              >
+                ✓ 承認して公開する
+              </button>
+              <button
+                type="button"
+                class="btn btn-pending"
+                onclick="updateTutorStatus('${escapeHtml(t.id)}', 'pending')"
+                ${t.status === 'pending' ? 'disabled' : ''}
+              >
+                承認待ちに戻す
+              </button>
+              <button
+                type="button"
+                class="btn btn-reject"
+                onclick="updateTutorStatus('${escapeHtml(t.id)}', 'rejected')"
+                ${t.status === 'rejected' ? 'disabled' : ''}
+              >
+                非公開にする
+              </button>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    window.updateTutorStatus = async function(tutorId, nextStatus) {
+      const card = document.getElementById(`card-${tutorId}`);
+      const buttons = card ? card.querySelectorAll('button') : [];
+      buttons.forEach(b => (b.disabled = true));
+
+      try {
+        const { error } = await supabaseClient
+          .from('tutors')
+          .update({ status: nextStatus })
+          .eq('id', tutorId);
+
+        if (error) throw error;
+
+        tutors = tutors.map(item =>
+          String(item.id) === String(tutorId) ? { ...item, status: nextStatus } : item
+        );
+        renderAdminList();
+
+        const labelMap = {
+          approved: '承認して公開中にしました！',
+          pending: '承認待ちに戻しました。',
+          rejected: '非公開にしました。'
+        };
+        showToast(labelMap[nextStatus] || 'ステータスを更新しました。');
+      } catch (err) {
+        console.error(err);
+        alert(`更新エラー：${err.message}`);
+        buttons.forEach(b => (b.disabled = false));
+      }
+    };
+  </script>
+</body>
+</html>
