@@ -40,7 +40,7 @@
           <input type="password" id="adminPasscode" required placeholder="パスコードを入力"
             class="w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#23472E]" />
         </div>
-        <button type="submit"
+        <button type="submit" id="passcodeSubmitBtn"
           class="w-full bg-[#23472E] hover:bg-[#1B3824] text-white font-bold py-2.5 rounded-xl text-sm transition">
           認証して管理画面を開く
         </button>
@@ -77,8 +77,7 @@
     const SUPABASE_ANON_KEY = 'sb_publishable_Zeya_gOBpKz1BLmyDwNhLw_Bk79_ts3';
     const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-    // admin-tutors.html と同じ運営パスコード照合方式（空欄・未設定では通さない）
-    const ADMIN_PASSCODE = "2026";
+    // パスコードはサーバー側（Netlify Function）で照合する
     const AUTH_SESSION_KEY = 'cafesta_admin_cafes_verified';
 
     const authGate = document.getElementById('authGate');
@@ -93,15 +92,18 @@
     let allCafes = [];
     let currentFilter = 'all';
 
-    function isValidPasscode(input) {
-      if (!ADMIN_PASSCODE || typeof ADMIN_PASSCODE !== 'string' || ADMIN_PASSCODE.length === 0) {
-        return false;
-      }
-      return input === ADMIN_PASSCODE;
+    async function verifyPasscodeViaServer(passcode) {
+      const res = await fetch('/.netlify/functions/verify-admin-passcode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode })
+      });
+      let data = null;
+      try { data = await res.json(); } catch (_) {}
+      return { status: res.status, data };
     }
 
     function unlockDashboard() {
-      sessionStorage.setItem(AUTH_SESSION_KEY, '1');
       authGate.classList.add('hidden');
       adminDashboard.classList.remove('hidden');
       loadAdminCafes();
@@ -109,19 +111,36 @@
 
     function lockDashboard() {
       sessionStorage.removeItem(AUTH_SESSION_KEY);
+      sessionStorage.removeItem(AUTH_SESSION_KEY + '_exp');
       adminPasscodeInput.value = '';
       passcodeError.classList.add('hidden');
       adminDashboard.classList.add('hidden');
       authGate.classList.remove('hidden');
     }
 
-    passcodeForm.addEventListener('submit', (e) => {
+    passcodeForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (isValidPasscode(adminPasscodeInput.value)) {
-        passcodeError.classList.add('hidden');
-        unlockDashboard();
-      } else {
+      const btn = document.getElementById('passcodeSubmitBtn');
+      btn.disabled = true;
+      passcodeError.classList.add('hidden');
+      try {
+        const { status, data } = await verifyPasscodeViaServer(adminPasscodeInput.value);
+        if (data && data.ok === true) {
+          if (data.token) sessionStorage.setItem(AUTH_SESSION_KEY, data.token);
+          if (data.exp) sessionStorage.setItem(AUTH_SESSION_KEY + '_exp', String(data.exp));
+          adminPasscodeInput.value = '';
+          unlockDashboard();
+        } else {
+          passcodeError.textContent = status === 401
+            ? 'パスコードが正しくありません。'
+            : '認証サーバーに接続できませんでした。時間をおいて再度お試しください。';
+          passcodeError.classList.remove('hidden');
+        }
+      } catch (_) {
+        passcodeError.textContent = '認証サーバーに接続できませんでした。時間をおいて再度お試しください。';
         passcodeError.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
       }
     });
 
@@ -230,9 +249,17 @@
       renderCafes();
     }
 
-    if (sessionStorage.getItem(AUTH_SESSION_KEY) === '1') {
-      unlockDashboard();
-    }
+    // サーバー照合で発行されたトークンが有効期限内の場合のみ再表示
+    (function restoreSession() {
+      const token = sessionStorage.getItem(AUTH_SESSION_KEY);
+      const exp = Number(sessionStorage.getItem(AUTH_SESSION_KEY + '_exp') || 0);
+      if (token && token !== '1' && exp > Date.now()) {
+        unlockDashboard();
+      } else {
+        sessionStorage.removeItem(AUTH_SESSION_KEY);
+        sessionStorage.removeItem(AUTH_SESSION_KEY + '_exp');
+      }
+    })();
   </script>
 </body>
 </html>

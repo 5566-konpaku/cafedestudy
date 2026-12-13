@@ -227,12 +227,12 @@
   </header>
 
   <main class="container">
-    <!-- 簡易運営パスコード画面（必要に応じて ADMIN_PASSCODE を変更してください） -->
+    <!-- 運営パスコード画面（サーバー側で照合） -->
     <div id="lockScreen" class="lock-card">
       <h2>運営パスコード入力</h2>
       <p class="sub" style="margin-top:6px;">講師の顔写真・本名を含む管理画面です</p>
       <input type="password" id="passcodeInput" placeholder="パスコードを入力" />
-      <button type="button" class="btn btn-approve" style="width:100%;" onclick="unlockAdmin()">管理画面を開く</button>
+      <button type="button" id="unlockBtn" class="btn btn-approve" style="width:100%;" onclick="unlockAdmin()">管理画面を開く</button>
       <p id="lockError" style="color:#c62828;font-size:0.8rem;margin-top:8px;"></p>
     </div>
 
@@ -256,8 +256,6 @@
   <script>
     const SUPABASE_URL = 'https://vwcrflcehefcsxxpaucq.supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_Zeya_gOBpKz1BLmyDwNhLw_Bk79_ts3';
-    // 運営用パスコード（変更したい場合は下の数字を書き換えてください）
-    const ADMIN_PASSCODE = '2026';
 
     const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     let tutors = [];
@@ -276,15 +274,49 @@
       }[m]));
     }
 
-    window.unlockAdmin = function() {
+    async function verifyPasscodeViaServer(passcode) {
+      const res = await fetch('/.netlify/functions/verify-admin-passcode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode })
+      });
+      let data = null;
+      try { data = await res.json(); } catch (_) {}
+      return { status: res.status, data };
+    }
+
+    function openAdminPanel() {
+      document.getElementById('lockScreen').style.display = 'none';
+      document.getElementById('adminPanel').style.display = 'block';
+      loadAllTutors();
+    }
+
+    window.unlockAdmin = async function() {
       const input = document.getElementById('passcodeInput').value;
-      if (input === ADMIN_PASSCODE) {
-        sessionStorage.setItem('cafesta_admin_ok', '1');
-        document.getElementById('lockScreen').style.display = 'none';
-        document.getElementById('adminPanel').style.display = 'block';
-        loadAllTutors();
-      } else {
-        document.getElementById('lockError').textContent = 'パスコードが違います。';
+      const btn = document.getElementById('unlockBtn');
+      const errorEl = document.getElementById('lockError');
+      if (!input) {
+        errorEl.textContent = 'パスコードを入力してください。';
+        return;
+      }
+      btn.disabled = true;
+      errorEl.textContent = '';
+      try {
+        const { status, data } = await verifyPasscodeViaServer(input);
+        if (data && data.ok === true) {
+          if (data.token) sessionStorage.setItem('cafesta_admin_token', data.token);
+          if (data.exp) sessionStorage.setItem('cafesta_admin_token_exp', String(data.exp));
+          document.getElementById('passcodeInput').value = '';
+          openAdminPanel();
+        } else if (status === 401) {
+          errorEl.textContent = 'パスコードが違います。';
+        } else {
+          errorEl.textContent = '認証サーバーに接続できませんでした。時間をおいて再度お試しください。';
+        }
+      } catch (_) {
+        errorEl.textContent = '認証サーバーに接続できませんでした。時間をおいて再度お試しください。';
+      } finally {
+        btn.disabled = false;
       }
     };
 
@@ -292,11 +324,18 @@
       if (e.key === 'Enter') unlockAdmin();
     });
 
-    if (sessionStorage.getItem('cafesta_admin_ok') === '1') {
-      document.getElementById('lockScreen').style.display = 'none';
-      document.getElementById('adminPanel').style.display = 'block';
-      loadAllTutors();
-    }
+    // サーバー照合で発行されたトークンが有効期限内の場合のみ再表示
+    (function restoreSession() {
+      const token = sessionStorage.getItem('cafesta_admin_token');
+      const exp = Number(sessionStorage.getItem('cafesta_admin_token_exp') || 0);
+      if (token && exp > Date.now()) {
+        openAdminPanel();
+      } else {
+        sessionStorage.removeItem('cafesta_admin_token');
+        sessionStorage.removeItem('cafesta_admin_token_exp');
+        sessionStorage.removeItem('cafesta_admin_ok');
+      }
+    })();
 
     window.setFilter = function(filter, btnEl) {
       currentFilter = filter;
