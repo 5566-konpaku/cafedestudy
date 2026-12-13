@@ -287,10 +287,11 @@
     async function loadTutors() {
       const listEl = document.getElementById('tutorList');
       try {
-        // テスト中は全件取得。承認制にする場合は .eq('status', 'approved') を追加
+        // 運営で承認（status = 'approved'）された講師のみ取得
         const { data, error } = await supabaseClient
           .from('tutors')
           .select('*')
+          .eq('status', 'approved')
           .order('created_at', { ascending: false });
 
         if (error) throw error;
@@ -316,7 +317,7 @@
       });
 
       if (filtered.length === 0) {
-        listEl.innerHTML = '<div class="empty-msg">条件に合う講師が見つかりませんでした。</div>';
+        listEl.innerHTML = '<div class="empty-msg">現在公開中の承認済み講師はいません。</div>';
         return;
       }
 
@@ -406,7 +407,6 @@
       document.getElementById('tutorModal').classList.remove('open');
     };
 
-    // 予約画面へ講師IDを引き渡す例（既存予約画面のクエリや状態に合わせて調整してください）
     window.selectTutorForBooking = function(tutorId) {
       const tutor = allTutors.find(item => String(item.id) === String(tutorId));
       if (!tutor) return;
