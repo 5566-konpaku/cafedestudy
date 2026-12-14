@@ -770,6 +770,7 @@ export default function App() {
 
   const [searchAreaId, setSearchAreaId] = useState(KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami');
   const [selectedGradeBand, setSelectedGradeBand] = useState('junior_high');
+  const [tutorGenderPref, setTutorGenderPref] = useState('any');
   const [selectedSubject, setSelectedSubject] = useState(SUBJECT_OPTIONS[0]);
   const [selectedDate, setSelectedDate] = useState(getTodayDateString());
   const [studentStartTime, setStudentStartTime] = useState('17:00');
@@ -1037,9 +1038,10 @@ export default function App() {
       const areaOk = !t.activeAreas || t.activeAreas.includes(searchAreaId);
       const dayShifts = t.availableShifts?.[selectedDate] || [];
       const shiftOk = isShiftCoveringRange(dayShifts, studentStartTime, studentEndTime);
-      return gradeOk && subjectOk && areaOk && shiftOk;
+      const genderOk = tutorGenderPref === 'any' || t.gender === tutorGenderPref;
+      return gradeOk && subjectOk && areaOk && shiftOk && genderOk;
     });
-  }, [tutors, selectedGradeBand, selectedSubject, searchAreaId, selectedDate, studentStartTime, studentEndTime]);
+  }, [tutors, selectedGradeBand, selectedSubject, searchAreaId, selectedDate, studentStartTime, studentEndTime, tutorGenderPref]);
 
   useEffect(() => {
     if (matchedTutors.length > 0) {
@@ -2432,6 +2434,14 @@ export default function App() {
                     </select>
                   </div>
 
+                  <div>
+                    <label className="block text-xs font-extrabold text-[#1E3932] mb-1">講師の性別希望（女子の方は同性の女性講師も選べます）</label>
+                    <select value={tutorGenderPref} onChange={(e) => setTutorGenderPref(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs bg-white font-bold text-[#1E3932]">
+                      <option value="any">希望なし</option>
+                      <option value="female">女性講師のみ</option>
+                      <option value="male">男性講師のみ</option>
+                    </select>
+                  </div>
                   <div>
                     <label className="block text-xs font-extrabold text-[#1E3932] mb-1">
                       学年区分
