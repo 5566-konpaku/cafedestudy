@@ -120,10 +120,14 @@ const SUBJECT_OPTIONS = [
 ];
 
 const STUDENT_HOURLY_FEE_BY_GRADE = {
-  elementary: 1800,
-  junior_high: 2100,
-  high_school: 2400,
+  elementary: 2500,
+  junior_high: 3000,
+  high_school: 3800,
 };
+// 予約コマは90分・120分のみ。受講料 小3750/5000 中4500/6000 高5700/7600
+const ALLOWED_DURATION_MINUTES=[90,120];
+const DRINK_ALLOWANCE_MAX=500; // 完了指導1回・上限500円、キャンセル0円、月末締め翌月末振込
+const WEEKEND_TUTOR_HOURLY=2000; // 週末コンパクトは通常時給(小1200中1500高1800)と分離
 
 function getTodayDateString() {
   const now = new Date();
@@ -774,7 +778,7 @@ export default function App() {
   const [selectedSubject, setSelectedSubject] = useState(SUBJECT_OPTIONS[0]);
   const [selectedDate, setSelectedDate] = useState(getTodayDateString());
   const [studentStartTime, setStudentStartTime] = useState('17:00');
-  const [studentEndTime, setStudentEndTime] = useState('19:00');
+  const [studentEndTime, setStudentEndTime] = useState('18:30');
   const [placeType, setPlaceType] = useState('partner_cafe');
   const [selectedPartnerCafeId, setSelectedPartnerCafeId] = useState(INITIAL_PARTNER_CAFES[0]?.id || '');
   const [visitAddress, setVisitAddress] = useState('');
@@ -1054,15 +1058,18 @@ export default function App() {
   }, [matchedTutors, selectedTutorId]);
 
   const currentQuote = useMemo(() => {
-    const durationHours = computeDurationHours(studentStartTime, studentEndTime);
+    const rawMinutes = timeStrToMinutes(studentEndTime)-timeStrToMinutes(studentStartTime);
+    const durationMinutes = rawMinutes>=120?120:90;
+    const durationHours = durationMinutes/60;
     const tutor = tutors.find((t) => t.id === selectedTutorId) || matchedTutors[0] || tutors[0];
     const hourlyRate = resolveTutorHourlyRate(tutor, selectedGradeBand);
     const tutorPayout = Math.round(hourlyRate * durationHours);
-    const baseStudentHourly = STUDENT_HOURLY_FEE_BY_GRADE[selectedGradeBand] || 2100;
-    const studentFee = Math.max(Math.round(baseStudentHourly * durationHours), tutorPayout + 600);
+    const baseStudentHourly = STUDENT_HOURLY_FEE_BY_GRADE[selectedGradeBand] || 3000;
+    const studentFee = Math.round(baseStudentHourly * durationHours);
     const partnerPayout = placeType === 'partner_cafe' ? PARTNER_PAYOUT_PER_BOOKING : 0;
     const platformProfit = studentFee - tutorPayout - partnerPayout;
     return {
+      durationMinutes,
       durationHours,
       hourlyRate,
       tutorPayout,
@@ -1865,7 +1872,7 @@ export default function App() {
         <div className="bg-white rounded-3xl shadow-sm border border-[#D4E9E2] p-6 sm:p-8">
           <div className="mb-6">
             <span className="inline-block px-3 py-1 rounded-full bg-[#D4E9E2] text-[#1E3932] text-xs font-extrabold mb-2">
-              入会金0円・エリア＆自由時間マッチング
+              入会金10,000円（2027年1月末までの登録は0円）・90分/120分コマ
             </span>
             <h2 className="text-2xl font-black text-[#1E3932]">
               カフェスタ（Cafe De Study）
@@ -2381,10 +2388,9 @@ export default function App() {
                         value={studentStartTime}
                         onChange={(e) => {
                           const nextStart = e.target.value;
+                          const dur = (timeStrToMinutes(studentEndTime)-timeStrToMinutes(studentStartTime))>=120?120:90;
                           setStudentStartTime(nextStart);
-                          if (timeStrToMinutes(studentEndTime) <= timeStrToMinutes(nextStart)) {
-                            setStudentEndTime(minutesToTimeStr(timeStrToMinutes(nextStart) + 120));
-                          }
+                          setStudentEndTime(minutesToTimeStr(timeStrToMinutes(nextStart) + dur));
                         }}
                         className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-sm font-extrabold bg-white text-[#1E3932]"
                       >
@@ -2404,13 +2410,10 @@ export default function App() {
                         onChange={(e) => setStudentEndTime(e.target.value)}
                         className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-sm font-extrabold bg-white text-[#1E3932]"
                       >
-                        {TIME_OPTIONS.filter(
-                          (opt) => opt.minutes > timeStrToMinutes(studentStartTime)
-                        ).map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.value}
-                          </option>
-                        ))}
+                        {[90,120].map((dur) => {
+                          const v = minutesToTimeStr(timeStrToMinutes(studentStartTime)+dur);
+                          return <option key={dur} value={v}>{v}（{dur}分）</option>;
+                        })}
                       </select>
                     </div>
                   </div>
