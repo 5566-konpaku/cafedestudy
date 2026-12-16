@@ -1708,7 +1708,7 @@ export default function App() {
     }
 
     const newBooking = {
-      id: `bk_${Date.now()}`,
+      id: (window.crypto?.randomUUID ? window.crypto.randomUUID() : `bk_${Date.now()}`),
       studentName: currentUser?.fullName || '受講生',
       studentId: currentUser?.id || '',
       studentEmail: String(currentUser?.email || '').toLowerCase(),
