@@ -75,6 +75,51 @@ function isShiftCoveringRange(shiftList, reqStart, reqEnd) {
   });
 }
 
+const VENUE_OPTIONS = [
+  { id: 'partner_cafe', label: '提携カフェ', group: 'partner' },
+  { id: 'starbucks', label: 'スターバックス', group: 'cafe' },
+  { id: 'komeda', label: 'コメダ珈琲', group: 'cafe' },
+  { id: 'hoshino', label: '星乃珈琲', group: 'cafe' },
+  { id: 'doutor', label: 'ドトール', group: 'cafe' },
+  { id: 'tullys', label: 'タリーズ', group: 'cafe' },
+  { id: 'mcdonalds', label: 'マクドナルド', group: 'fastfood' },
+  { id: 'kfc', label: 'ケンタッキー', group: 'fastfood' },
+  { id: 'mos', label: 'モスバーガー', group: 'fastfood' },
+  { id: 'mister_donut', label: 'ミスタードーナツ', group: 'fastfood' },
+  { id: 'joyfull', label: 'ジョイフル', group: 'family' },
+  { id: 'gusto', label: 'ガスト', group: 'family' },
+  { id: 'saizeriya', label: 'サイゼリヤ', group: 'family' },
+  { id: 'royal_host', label: 'ロイヤルホスト', group: 'family' },
+  { id: 'dennys', label: 'デニーズ', group: 'family' },
+  { id: 'bikkuri_donkey', label: 'びっくりドンキー', group: 'family' },
+  { id: 'cocos', label: 'ココス', group: 'family' },
+  { id: 'food_court', label: 'フードコート', group: 'other' },
+];
+const VENUE_RULE_AGREEMENT_TEXT = '各店舗とは提携していません（提携カフェを除く）。利用可否は店舗のルールが優先です。講師・生徒とも注文し、生徒側の飲食代は保護者負担です。指導終了後は速やかに退店します。';
+const BOOKING_CUTOFF_MINUTES = 180;
+function isAfterBookingCutoff(dateStr, startTime, now = new Date()) {
+  if (!dateStr || !startTime) return false;
+  const start = new Date(`${dateStr}T${startTime}:00`);
+  if (Number.isNaN(start.getTime())) return false;
+  return start.getTime() - now.getTime() >= BOOKING_CUTOFF_MINUTES * 60 * 1000;
+}
+function parseTimeLabelRange(timeLabel) {
+  const m = String(timeLabel || '').match(/(\d{1,2}:\d{2})\s*[〜~\-]\s*(\d{1,2}:\d{2})/);
+  if (!m) return null;
+  return { start: timeStrToMinutes(m[1]), end: timeStrToMinutes(m[2]) };
+}
+function hasOverlappingBooking(bookings, tutorId, dateStr, startTime, endTime) {
+  const reqStart = timeStrToMinutes(startTime);
+  const reqEnd = timeStrToMinutes(endTime);
+  return (bookings || []).some((b) => {
+    if (b.tutorId !== tutorId || b.date !== dateStr) return false;
+    if (!['pending', 'confirmed'].includes(b.status)) return false;
+    const range = parseTimeLabelRange(b.timeLabel);
+    if (!range) return false;
+    return reqStart < range.end && range.start < reqEnd;
+  });
+}
+
 const KUMAMOTO_PREFECTURE_AREAS = [
   ...(Array.isArray(AREAS) ? AREAS : []).map((a, i) =>
     typeof a === 'string'
@@ -743,8 +788,6 @@ export default function App() {
     }))
   );
   const [coupons, setCoupons] = useState(INITIAL_COUPONS);
-  const [customPerkLabel, setCustomPerkLabel] = useState('');
-  const [customPerkTitle, setCustomPerkTitle] = useState('店舗限定来店特典');
 
   const [tutors, setTutors] = useState(() => buildDefaultTutorsList());
 
@@ -786,7 +829,10 @@ export default function App() {
     NORMALIZED_GENERAL_STORE_PRESETS[0] || ''
   );
   const [selectedTutorId, setSelectedTutorId] = useState(INITIAL_TUTORS[0]?.id || '');
-  const [selectedCouponId, setSelectedCouponId] = useState('');
+  const [venueName, setVenueName] = useState('');
+  const [venueArea, setVenueArea] = useState('');
+  const [venueSecondChoice, setVenueSecondChoice] = useState('');
+  const [venueRuleAgreed, setVenueRuleAgreed] = useState(false);
   const [requestNote, setRequestNote] = useState('');
 
   const initialDateObj = useMemo(() => new Date(), []);
@@ -831,7 +877,7 @@ export default function App() {
       endTime: '17:00',
       slotLabel: '14:00〜17:00',
       seats: 4,
-      couponTitle: 'ドリンク1杯100円OFF',
+      couponTitle: '',
     },
   ]);
 
@@ -1036,7 +1082,9 @@ export default function App() {
   }, [filteredPartnerCafes, selectedPartnerCafeId]);
 
   const matchedTutors = useMemo(() => {
+    if (!isAfterBookingCutoff(selectedDate, studentStartTime)) return [];
     return tutors.filter((t) => {
+      if (hasOverlappingBooking(bookings, t.id, selectedDate, studentStartTime, studentEndTime)) return false;
       const gradeOk = !t.teachableGrades || t.teachableGrades.includes(selectedGradeBand);
       const subjectOk = !t.teachableSubjects || t.teachableSubjects.includes(selectedSubject);
       const areaOk = !t.activeAreas || t.activeAreas.includes(searchAreaId);
@@ -1045,7 +1093,7 @@ export default function App() {
       const genderOk = tutorGenderPref === 'any' || t.gender === tutorGenderPref;
       return gradeOk && subjectOk && areaOk && shiftOk && genderOk;
     });
-  }, [tutors, selectedGradeBand, selectedSubject, searchAreaId, selectedDate, studentStartTime, studentEndTime, tutorGenderPref]);
+  }, [tutors, bookings, selectedGradeBand, selectedSubject, searchAreaId, selectedDate, studentStartTime, studentEndTime, tutorGenderPref]);
 
   useEffect(() => {
     if (matchedTutors.length > 0) {
@@ -1187,7 +1235,7 @@ export default function App() {
       address: address.trim(),
       phone: phone.trim(),
       website: website.trim(),
-      perkText: '学習席優先・ドリンク1杯100円OFF',
+      perkText: '学習席優先・1人1ドリンク制',
     };
     setPartnerCafes((prev) => [newCafeObj, ...prev]);
     setManagedCafeId(newCafeId);
@@ -1392,7 +1440,23 @@ export default function App() {
       showToast('終了時刻は開始時刻より後の時刻を選んでください');
       return;
     }
+    if (!isAfterBookingCutoff(selectedDate, studentStartTime)) {
+      showToast('予約は指導開始の3時間前まで受け付けています。別の日時をお選びください');
+      return;
+    }
+    if (placeType !== 'partner_cafe' && (!venueName.trim() || !venueArea.trim())) {
+      showToast('店舗名とエリアを入力してください');
+      return;
+    }
+    if (!venueRuleAgreed) {
+      showToast('店舗ルールへの同意チェックが必要です');
+      return;
+    }
     const tutor = matchedTutors.find((t) => t.id === selectedTutorId) || matchedTutors[0];
+    if (tutor && hasOverlappingBooking(bookings, tutor.id, selectedDate, studentStartTime, studentEndTime)) {
+      showToast('その時間帯はすでに予約が入っています。別の日時・講師をお選びください');
+      return;
+    }
     if (!tutor) {
       showToast('選択した日時・科目にシフトが合う講師が見つかりません。別の日時をお選びください');
       return;
@@ -1457,18 +1521,10 @@ export default function App() {
       const cafe = partnerCafes.find((c) => c.id === selectedPartnerCafeId) || filteredPartnerCafes[0];
       placeLabel = `★提携カフェ：${cafe?.name || '提携店舗'}`;
       cafeId = cafe?.id || null;
-    } else if (placeType === 'home_visit') {
-      if (!visitAddress.trim()) {
-        setPaymentProcessing(false);
-        showToast('自宅訪問先の住所・目印を入力してください');
-        return;
-      }
-      placeLabel = `🏠 自宅訪問：${visitAddress.trim()}`;
     } else {
-      placeLabel = `一般カフェ・他：${String(generalPlaceName || '').trim() || '指定店舗'}`;
+      const venue = VENUE_OPTIONS.find((v) => v.id === placeType);
+      placeLabel = `${venue?.label || '指定店舗'}：${venueName.trim()}（${venueArea.trim()}）`;
     }
-
-    const coupon = coupons.find((c) => c.id === selectedCouponId);
 
     const newBooking = {
       id: `bk_${Date.now()}`,
@@ -1483,10 +1539,15 @@ export default function App() {
       placeType,
       cafeId,
       placeLabel,
-      couponTitle: coupon ? `${coupon.title}（${coupon.valueText}）` : '',
+      couponTitle: '',
       couponRedeemed: false,
+      venueType: placeType,
+      venueName: placeType === 'partner_cafe' ? placeLabel : venueName.trim(),
+      venueArea: venueArea.trim(),
+      venueSecondChoice: venueSecondChoice.trim(),
+      venueRuleAgreed,
       note: requestNote.trim(),
-      status: 'pending',
+      status: 'confirmed',
       studentFee: currentQuote.studentFee,
       tutorPayout: currentQuote.tutorPayout,
       partnerPayout: currentQuote.partnerPayout,
@@ -1510,8 +1571,13 @@ export default function App() {
           time_label: newBooking.timeLabel,
           place_type: newBooking.placeType,
           place_label: newBooking.placeLabel,
-          coupon_title: newBooking.couponTitle,
+          coupon_title: '',
           coupon_redeemed: false,
+          venue_type: newBooking.venueType,
+          venue_name: newBooking.venueName,
+          venue_area: newBooking.venueArea,
+          venue_second_choice: newBooking.venueSecondChoice,
+          venue_rule_agreed: newBooking.venueRuleAgreed,
           note: newBooking.note,
           status: newBooking.status,
           student_fee: newBooking.studentFee,
@@ -1529,8 +1595,8 @@ export default function App() {
     setPaymentProcessing(false);
     showToast(
       paymentMethod === 'paypay'
-        ? 'PayPay決済が完了し、指導リクエストを送信しました！'
-        : 'カード与信枠を確保し、指導リクエストを送信しました！'
+        ? 'PayPay決済が完了し、予約が確定しました！'
+        : 'カード与信枠を確保し、予約が確定しました！'
     );
   };
 
@@ -1696,28 +1762,6 @@ export default function App() {
     showToast('シフト時間帯を削除しました');
   };
 
-  const handleAddStoreCoupon = (e) => {
-    e.preventDefault();
-    const trimmedValue = customPerkLabel.trim();
-    if (!trimmedValue) {
-      showToast('来店特典の内容を入力してください（例：アイスコーヒー無料）');
-      return;
-    }
-    const cafe = partnerCafes.find((c) => c.id === managedCafeId) || partnerCafes[0];
-    const newCouponId = `cp_store_${Date.now()}`;
-    const newCoupon = {
-      id: newCouponId,
-      title: customPerkTitle.trim() || cafe?.name || '店舗特典',
-      valueText: trimmedValue,
-      active: true,
-    };
-    setCoupons((prev) => [newCoupon, ...prev]);
-    setFlashCouponId(newCouponId);
-    setSelectedCouponId(newCouponId);
-    setCustomPerkLabel('');
-    showToast(`来店特典「${trimmedValue}」を追加して反映しました`);
-  };
-
   const handleBroadcastFlashOffer = (e) => {
     e.preventDefault();
     if (timeStrToMinutes(flashEndTime) <= timeStrToMinutes(flashStartTime)) {
@@ -1725,7 +1769,6 @@ export default function App() {
       return;
     }
     const cafe = partnerCafes.find((c) => c.id === managedCafeId) || partnerCafes[0];
-    const coupon = coupons.find((c) => c.id === flashCouponId);
 
     const newBroadcast = {
       id: `flash_${Date.now()}`,
@@ -1737,7 +1780,7 @@ export default function App() {
       endTime: flashEndTime,
       slotLabel: `${flashStartTime}〜${flashEndTime}`,
       seats: Number(flashVacantSeats) || 2,
-      couponTitle: coupon ? `${coupon.title}（${coupon.valueText}）` : '',
+      couponTitle: '',
     };
     setFlashBroadcasts((prev) => [newBroadcast, ...prev]);
     showToast('受講生画面に空き席・空き日時速報を配信しました！');
@@ -1747,7 +1790,7 @@ export default function App() {
     setBookings((prev) =>
       prev.map((b) => (b.id === bookingId ? { ...b, couponRedeemed: !b.couponRedeemed } : b))
     );
-    showToast('来店・クーポン消込ステータスを更新しました');
+    showToast('来店確認ステータスを更新しました');
   };
 
   const handleAdminUpdateTutorRate = (tutorId, rateKey, rawValue) => {
@@ -2254,7 +2297,7 @@ export default function App() {
                       {item.seats}席空きあり！
                     </p>
                     {item.couponTitle && (
-                      <p className="text-[#D4E9E2] mt-0.5">限定特典：{item.couponTitle}</p>
+                      <p className="text-[#D4E9E2] mt-0.5">場所：{item.placeLabel}</p>
                     )}
                   </div>
                   <button
@@ -2497,33 +2540,16 @@ export default function App() {
                 指導場所のタイプを選択（
                 {KUMAMOTO_PREFECTURE_AREAS.find((a) => a.id === searchAreaId)?.name}）
               </label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setPlaceType('partner_cafe')}
-                  className={`p-3 rounded-2xl border text-left transition ${
-                    placeType === 'partner_cafe'
-                      ? 'bg-[#00704A] text-white border-[#00704A]'
-                      : 'bg-[#F7F9F8] text-[#1E3932] border-[#CBD5E1]'
-                  }`}
-                >
-                  <div className="text-xs font-extrabold">
-                    ★ 公認提携カフェ（該当エリア {areaMatchedCafes.length}店舗）
-                  </div>
-                  <div className="text-[11px] opacity-85 mt-0.5">学習席優先・来店特典あり</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPlaceType('general_cafe')}
-                  className={`p-3 rounded-2xl border text-left transition ${
-                    placeType === 'general_cafe'
-                      ? 'bg-[#00704A] text-white border-[#00704A]'
-                      : 'bg-[#F7F9F8] text-[#1E3932] border-[#CBD5E1]'
-                  }`}
-                >
-                  <div className="text-xs font-extrabold">☕ 一般カフェ・図書館等</div>
-                  <div className="text-[11px] opacity-85 mt-0.5">スタバ・コメダ・公共施設を指定</div>
-                </button>
+              <p className="text-[11px] text-[#1E3932]/75 mb-2">確実に使えるのは提携カフェです。提携カフェ以外は希望場所として扱い、利用可否は店舗のルールが優先します。</p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {VENUE_OPTIONS.map((venue) => (
+                  <button key={venue.id} type="button" onClick={() => setPlaceType(venue.id)}
+                    className={`p-3 rounded-2xl border text-left transition ${placeType === venue.id ? 'bg-[#00704A] text-white border-[#00704A]' : 'bg-[#F7F9F8] text-[#1E3932] border-[#CBD5E1]'}`}>
+                    <div className="text-xs font-extrabold">{venue.id === 'partner_cafe' ? '★ ' : ''}{venue.label}</div>
+                    {venue.id === 'partner_cafe' && <div className="text-[11px] opacity-85 mt-0.5">学習席優先・1人1ドリンク制</div>}
+                    {currentQuote.durationMinutes >= 120 && (venue.group === 'partner' || venue.group === 'cafe') && <div className="text-[11px] opacity-85 mt-0.5">120分コマにおすすめ</div>}
+                  </button>
+                ))}
               </div>
 
               {placeType === 'partner_cafe' && (
@@ -2546,7 +2572,7 @@ export default function App() {
                     >
                       {filteredPartnerCafes.map((cafe) => (
                         <option key={cafe.id} value={cafe.id}>
-                          {cafe.name}（{cafe.perkText}）
+                          {cafe.name}
                         </option>
                       ))}
                     </select>
@@ -2574,59 +2600,26 @@ export default function App() {
                       </div>
                     )}
                   </div>
-                  <div>
-                    <label className="block text-xs font-bold mb-1">利用する来店特典・クーポン</label>
-                    <select
-                      value={selectedCouponId}
-                      onChange={(e) => setSelectedCouponId(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm bg-white text-[#1E3932]"
-                    >
-                      <option value="">クーポンを選択しない（通常利用）</option>
-                      {coupons
-                        .filter((c) => c.active)
-                        .map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.title}（{c.valueText}）
-                          </option>
-                        ))}
-                    </select>
-                  </div>
                 </div>
               )}
 
 
-              {placeType === 'general_cafe' && (
+              {placeType !== 'partner_cafe' && (
                 <div className="mt-3 p-3.5 rounded-2xl bg-[#F8FAFC] border border-[#CBD5E1] space-y-2">
-                  <label className="block text-xs font-bold">
-                    希望店舗・施設名（ワンオーダー等のルールをご遵守ください）
-                  </label>
-                  {NORMALIZED_GENERAL_STORE_PRESETS.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {NORMALIZED_GENERAL_STORE_PRESETS.map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => setGeneralPlaceName(preset)}
-                          className={`px-2.5 py-1 rounded-full text-xs border ${
-                            generalPlaceName === preset
-                              ? 'bg-[#1E3932] text-white border-[#1E3932]'
-                              : 'bg-white text-[#1E3932] border-[#CBD5E1]'
-                          }`}
-                        >
-                          {preset}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <input
-                    type="text"
-                    value={String(generalPlaceName || '')}
-                    onChange={(e) => setGeneralPlaceName(e.target.value)}
-                    placeholder="店舗名や施設名を入力"
-                    className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm"
-                  />
+                  <label className="block text-xs font-bold">店舗名 *</label>
+                  <input type="text" value={venueName} onChange={(e) => setVenueName(e.target.value)} placeholder="例：スターバックス ○○店" className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm" required />
+                  <label className="block text-xs font-bold">エリア・最寄り *</label>
+                  <input type="text" value={venueArea} onChange={(e) => setVenueArea(e.target.value)} placeholder="例：熊本市中央区・○○駅近く" className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm" required />
                 </div>
               )}
+              <div className="mt-3 space-y-2">
+                <label className="block text-xs font-bold">第2希望の場所（任意）</label>
+                <input type="text" value={venueSecondChoice} onChange={(e) => setVenueSecondChoice(e.target.value)} placeholder="満席・利用できない場合の代替場所" className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm" />
+                <label className="flex items-start gap-2 text-xs font-bold text-[#1E3932]">
+                  <input type="checkbox" checked={venueRuleAgreed} onChange={(e) => setVenueRuleAgreed(e.target.checked)} className="mt-0.5" />
+                  <span>{VENUE_RULE_AGREEMENT_TEXT}</span>
+                </label>
+              </div>
             </div>
           </section>
 
@@ -2854,7 +2847,7 @@ export default function App() {
                     担当：{bk.tutorName} ／ {bk.placeLabel}
                   </p>
                   {bk.couponTitle && (
-                    <p className="text-[#00704A] font-bold">適用特典：{bk.couponTitle}</p>
+                    <p className="text-[#00704A] font-bold">場所：{bk.placeLabel}</p>
                   )}
                 </div>
                 <div className="flex items-center gap-2 self-end sm:self-center">
@@ -3393,7 +3386,7 @@ export default function App() {
               <span className="text-[11px] font-bold text-[#D4E9E2]">
                 提携カフェ専用送客＆店舗売上ダッシュボード
               </span>
-              <h2 className="text-lg font-black">送客組数・店頭クーポン消込・飲食売上効果</h2>
+              <h2 className="text-lg font-black">送客組数・来店確認・飲食売上効果</h2>
               {currentManagedCafe && (
                 <p className="text-xs text-[#D4E9E2] mt-1">
                   振り分けエリア：
@@ -3441,12 +3434,12 @@ export default function App() {
               </div>
             </div>
             <div className="bg-white/10 rounded-2xl p-3.5">
-              <div className="text-[11px] text-[#D4E9E2]">クーポン消込・確定売上</div>
+              <div className="text-[11px] text-[#D4E9E2]">来店確認・確定売上</div>
               <div className="text-2xl font-black mt-1">
                 ¥{confirmedDrinkSales.toLocaleString()}
               </div>
               <div className="text-[11px] text-[#D4E9E2] mt-0.5">
-                (来店消込 {redeemedCount}組完了)
+                (来店確認 {redeemedCount}組完了)
               </div>
             </div>
           </div>
@@ -3454,7 +3447,7 @@ export default function App() {
 
         <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-5">
           <h3 className="text-base font-black text-[#1E3932]">
-            学習席受け入れ枠の設定 ＆ 来店特典・空き日時の即時配信
+            学習席受け入れ枠の設定 ＆ 空き日時の即時配信
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -3491,54 +3484,6 @@ export default function App() {
             </div>
           </div>
 
-          <form
-            onSubmit={handleAddStoreCoupon}
-            className="p-4 rounded-2xl bg-[#D4E9E2]/40 border border-[#00704A]/30 space-y-3"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-[#1E3932]">
-                店舗独自の来店特典を登録・反映（配信＆受講生クーポンへ即反映）
-              </span>
-              <span className="text-[11px] font-bold text-[#00704A]">
-                登録済特典：{coupons.filter((c) => c.active).length}件
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div>
-                <label className="block text-[11px] font-bold text-[#1E3932] mb-1">
-                  特典名・見出し
-                </label>
-                <input
-                  type="text"
-                  value={customPerkTitle}
-                  onChange={(e) => setCustomPerkTitle(e.target.value)}
-                  placeholder="例：勉強応援サービス"
-                  className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs bg-white font-bold text-[#1E3932]"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-[11px] font-bold text-[#1E3932] mb-1">
-                  来店特典の内容 *
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={customPerkLabel}
-                    onChange={(e) => setCustomPerkLabel(e.target.value)}
-                    placeholder="例：アイスコーヒー1杯無料／手作りクッキー1枚サービス"
-                    className="flex-1 px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs bg-white text-[#1E3932]"
-                    required
-                  />
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-xl bg-[#00704A] hover:bg-[#1E3932] text-white text-xs font-extrabold shrink-0 transition"
-                  >
-                    ＋ 特典を反映
-                  </button>
-                </div>
-              </div>
-            </div>
-          </form>
 
           <form
             onSubmit={handleBroadcastFlashOffer}
@@ -3603,23 +3548,6 @@ export default function App() {
                   className="w-full px-3 py-2 rounded-xl bg-[#142722] text-white text-xs font-bold border border-white/15"
                 />
               </div>
-              <div>
-                <label className="block text-[10px] text-[#D4E9E2] mb-1">来店特典</label>
-                <select
-                  value={flashCouponId}
-                  onChange={(e) => setFlashCouponId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#142722] text-white text-xs font-bold border border-white/15"
-                >
-                  <option value="">なし（特典なし・空き日時案内のみ）</option>
-                  {coupons
-                    .filter((c) => c.active)
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.valueText}
-                      </option>
-                    ))}
-                </select>
-              </div>
             </div>
             <button
               type="submit"
@@ -3631,7 +3559,7 @@ export default function App() {
         </section>
 
         <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-3">
-          <h3 className="text-base font-black text-[#1E3932]">来客予定・店頭クーポン消込</h3>
+          <h3 className="text-base font-black text-[#1E3932]">来客予定・来店確認</h3>
           <div className="space-y-2.5">
             {cafeBookings.map((bk) => (
               <div
@@ -3644,7 +3572,7 @@ export default function App() {
                     講師 {bk.tutorName}）
                   </div>
                   <p className="text-[#1E3932]/75 mt-0.5">
-                    特典：{bk.couponTitle || '通常利用（ドリンクオーダー）'} ／ 売上見込 ¥
+                    1人1ドリンク制（講師・生徒それぞれ注文） ／ 売上見込 ¥
                     {avgSpendPerPair.toLocaleString()}
                   </p>
                 </div>
@@ -3657,7 +3585,7 @@ export default function App() {
                       : 'bg-[#00704A] text-white'
                   }`}
                 >
-                  {bk.couponRedeemed ? '✓ 来店・消込完了' : '来店確認・消込する'}
+                  {bk.couponRedeemed ? '✓ 来店確認済み' : '来店確認する'}
                 </button>
               </div>
             ))}
