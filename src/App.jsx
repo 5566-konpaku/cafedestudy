@@ -10,7 +10,6 @@ import {
   INITIAL_PARTNER_CAFES,
   INITIAL_COUPONS,
   GENERAL_STORE_PRESETS,
-  INITIAL_TUTORS,
 } from './demoData';
 import { CHAIN_STORES, areaKeyFromSearchArea, filterChainStores } from './chainStores';
 import {
@@ -18,11 +17,12 @@ import {
   excludeSampleBookings,
   mergeFetchedBookings,
 } from './bookingVisibility';
+import { mapPublicTutor, shiftRowsToMap } from './shiftMatch';
 
 const WEEKDAYS_JP = ['日', '月', '火', '水', '木', '金', '土'];
 const PARTNER_PAYOUT_PER_BOOKING = 0;
 const ADMIN_PIN_CODE = '2026';
-const LOCAL_TUTORS_STORAGE_KEY = 'cafedestudy_custom_tutors_v1';
+const LOCAL_TUTORS_STORAGE_KEY = 'cafedestudy_custom_tutors_v1'; // 旧サンプル講師キャッシュ（起動時に破棄）
 
 const STRIPE_PUBLISHABLE_KEY = import.meta.env?.VITE_STRIPE_PUBLISHABLE_KEY || '';
 const stripePromise = STRIPE_PUBLISHABLE_KEY ? loadStripe(STRIPE_PUBLISHABLE_KEY) : null;
@@ -327,16 +327,6 @@ function resolveTutorHourlyRate(tutor, gradeBandId) {
   return band.defaultRate;
 }
 
-function buildInitialTutorShifts() {
-  const today = getTodayDateString();
-  const tomorrow = addDaysToDateString(today, 1);
-  const dayAfter = addDaysToDateString(today, 2);
-  return {
-    [today]: [{ id: 'sh_init_1', start: '09:00', end: '22:00' }],
-    [tomorrow]: [{ id: 'sh_init_2', start: '09:00', end: '22:00' }],
-    [dayAfter]: [{ id: 'sh_init_3', start: '10:00', end: '21:00' }],
-  };
-}
 
 function formatPaymentStatusLabel(bk) {
   const methodLabel = bk.paymentMethod === 'paypay' ? 'PayPay' : 'カード';
@@ -433,61 +423,10 @@ function getAssignedBookingsForTutor(bookings, currentUser, activeTutorProfile) 
 }
 
 function buildDefaultTutorsList() {
-  const baseList = INITIAL_TUTORS.map((t, idx) => ({
-    ...t,
-    hourlyRateElementary: 1200,
-    hourlyRateJuniorHigh: 1500,
-    hourlyRateHighSchool: 1800,
-    teachableGrades: t.teachableGrades || ['elementary', 'junior_high', 'high_school'],
-    teachableSubjects:
-      idx === 0
-        ? [
-            '算数・数学',
-            '数学ⅠA・ⅡB・Ⅲ',
-            '物理',
-            '化学',
-            '中学受験対策',
-            '高校受験対策',
-            '大学受験・共通テスト',
-          ]
-        : idx === 1
-        ? [
-            '英語',
-            '国語',
-            '現代文',
-            '古文・漢文',
-            '英検・資格対策',
-            '小論文・面接対策',
-            '家庭科・実技・宿題サポート',
-          ]
-        : [...SUBJECT_OPTIONS],
-    activeAreas: KUMAMOTO_PREFECTURE_AREAS.map((a) => a.id),
-    availableShifts: buildInitialTutorShifts(),
-  }));
-
-  try {
-    const raw = window.localStorage.getItem(LOCAL_TUTORS_STORAGE_KEY);
-    if (!raw) return baseList;
-    const saved = JSON.parse(raw);
-    if (!Array.isArray(saved) || saved.length === 0) return baseList;
-
-    const mergedMap = new Map();
-    baseList.forEach((t) => mergedMap.set(t.id, t));
-    saved.forEach((t) => {
-      if (t && t.id && t.name) {
-        mergedMap.set(t.id, {
-          ...t,
-          availableShifts:
-            t.availableShifts && Object.keys(t.availableShifts).length > 0
-              ? t.availableShifts
-              : buildInitialTutorShifts(),
-        });
-      }
-    });
-    return Array.from(mergedMap.values());
-  } catch (_e) {
-    return baseList;
-  }
+  // 実講師のみ表示する。サンプル講師（INITIAL_TUTORS）は使わない。
+  // 承認済み講師は fetchTutorsFromSupabase が public_tutors + tutor_shifts から取得する。
+  try { window.localStorage.removeItem(LOCAL_TUTORS_STORAGE_KEY); } catch (_e) {}
+  return [];
 }
 
 
@@ -797,6 +736,9 @@ export default function App() {
   const [coupons, setCoupons] = useState(INITIAL_COUPONS);
 
   const [tutors, setTutors] = useState(() => buildDefaultTutorsList());
+  // ログイン中講師本人の登録行（claim_tutor_profile RPCでメール紐付け）。status: pending/approved等
+  const [myTutorProfile, setMyTutorProfile] = useState(null);
+  const [myTutorProfileChecked, setMyTutorProfileChecked] = useState(false);
 
   // 予約は空から開始する。サンプル予約（INITIAL_BOOKINGS）を初期表示しない。
   // 表示は本人の予約のみ（bookingVisibility.js）。実予約はSupabaseから取得する。
@@ -827,7 +769,7 @@ export default function App() {
   const [generalPlaceName, setGeneralPlaceName] = useState(
     NORMALIZED_GENERAL_STORE_PRESETS[0] || ''
   );
-  const [selectedTutorId, setSelectedTutorId] = useState(INITIAL_TUTORS[0]?.id || '');
+  const [selectedTutorId, setSelectedTutorId] = useState('');
   const [venueName, setVenueName] = useState('');
   const [venueArea, setVenueArea] = useState('');
   const [venueSecondChoice, setVenueSecondChoice] = useState('');
@@ -856,7 +798,7 @@ export default function App() {
   const [tutorShiftEditDate, setTutorShiftEditDate] = useState(getTodayDateString());
   const [tutorShiftStartTime, setTutorShiftStartTime] = useState('10:00');
   const [tutorShiftEndTime, setTutorShiftEndTime] = useState('18:00');
-  const [myTutorShifts, setMyTutorShifts] = useState(() => buildInitialTutorShifts());
+  const [myTutorShifts, setMyTutorShifts] = useState({}); // DB(tutor_shifts)から読み込む
 
   const [managedCafeId, setManagedCafeId] = useState(INITIAL_PARTNER_CAFES[0]?.id || '');
   const [cafeSeatCapacity, setCafeSeatCapacity] = useState(8);
@@ -895,70 +837,52 @@ export default function App() {
     }, 3500);
   };
 
-  useEffect(() => {
+  // 講師・シフトはDBが正。localStorageへ保存しない（旧サンプル残留防止）。
+
+  // 承認済み実講師＋シフトをDBから取得して受講生画面のマッチング対象にする
+  const fetchTutorsFromSupabase = async () => {
+    if (!isSupabaseConfigured || !supabase) return;
     try {
-      window.localStorage.setItem(LOCAL_TUTORS_STORAGE_KEY, JSON.stringify(tutors));
+      const today = getTodayDateString();
+      const [{ data: tutorRows, error: tutorError }, { data: shiftRows }] = await Promise.all([
+        supabase.from('public_tutors').select('*'),
+        supabase.from('tutor_shifts').select('*').gte('shift_date', today),
+      ]);
+      if (tutorError || !Array.isArray(tutorRows)) return;
+      setTutors(tutorRows.map((row) => mapPublicTutor(row, shiftRows || [])));
     } catch (_e) {
-      // ignore storage quota errors
+      // 取得失敗時は空のまま（架空講師を出さない）
     }
-  }, [tutors]);
-
-  const ensureTutorProfileRegistered = (userObj) => {
-    if (!userObj || normalizeRoleKey(userObj.role) !== 'tutor') return;
-    const cleanName = String(userObj.fullName || '').trim();
-    if (!cleanName) return;
-    const normName = normalizePersonName(cleanName);
-    const areaList =
-      Array.isArray(userObj.areaIds) && userObj.areaIds.length > 0
-        ? userObj.areaIds
-        : userObj.areaId
-        ? [userObj.areaId]
-        : KUMAMOTO_PREFECTURE_AREAS.map((a) => a.id);
-
-    setTutors((prev) => {
-      const existingIdx = prev.findIndex(
-        (t) =>
-          (userObj.id && String(t.id) === String(userObj.id)) ||
-          normalizePersonName(t.name) === normName
-      );
-
-      if (existingIdx >= 0) {
-        const existing = prev[existingIdx];
-        const updatedTutor = {
-          ...existing,
-          id: existing.id || userObj.id || `tutor_${Date.now()}`,
-          name: cleanName,
-          activeAreas:
-            Array.isArray(existing.activeAreas) && existing.activeAreas.length > 0
-              ? existing.activeAreas
-              : areaList,
-          availableShifts:
-            existing.availableShifts && Object.keys(existing.availableShifts).length > 0
-              ? existing.availableShifts
-              : buildInitialTutorShifts(),
-        };
-        const next = [...prev];
-        next[existingIdx] = updatedTutor;
-        return next;
-      }
-
-      const newTutorEntry = {
-        id: userObj.id || `tutor_${Date.now()}`,
-        name: cleanName,
-        university: '熊本県内 指導講師（新規登録）',
-        hourlyRate: 1500,
-        hourlyRateElementary: 1200,
-        hourlyRateJuniorHigh: 1500,
-        hourlyRateHighSchool: 1800,
-        verified: false,
-        teachableGrades: ['elementary', 'junior_high', 'high_school'],
-        teachableSubjects: [...SUBJECT_OPTIONS],
-        activeAreas: areaList,
-        availableShifts: buildInitialTutorShifts(),
-      };
-      return [...prev, newTutorEntry];
-    });
   };
+
+  // 講師ログイン時: 登録フォームの行をログインメールで紐付け（claim）、
+  // 承認状態と自分のシフトをDBから読み込む。承認前はシフト登録不可。
+  const ensureTutorProfileRegistered = async (userObj) => {
+    if (!userObj || normalizeRoleKey(userObj.role) !== 'tutor') return;
+    if (!isSupabaseConfigured || !supabase) return;
+    try {
+      const { data: profile, error } = await supabase.rpc('claim_tutor_profile');
+      if (error) { setMyTutorProfileChecked(true); return; }
+      const row = Array.isArray(profile) ? profile[0] : profile;
+      setMyTutorProfile(row || null);
+      setMyTutorProfileChecked(true);
+      if (row) {
+        const mapped = mapPublicTutor({ ...row, status: row.status }, []);
+        setMyTutorGrades(mapped.teachableGrades.length ? mapped.teachableGrades : myTutorGrades);
+        setMyTutorSubjects(mapped.teachableSubjects.length ? mapped.teachableSubjects : myTutorSubjects);
+        setMyTutorAreas(mapped.activeAreas.length ? mapped.activeAreas : myTutorAreas);
+        if (mapped.bio) setMyTutorBio(mapped.bio);
+        const { data: myShifts } = await supabase
+          .from('tutor_shifts').select('*').eq('tutor_id', row.id)
+          .gte('shift_date', getTodayDateString());
+        setMyTutorShifts(shiftRowsToMap(myShifts || []));
+      }
+      await fetchTutorsFromSupabase();
+    } catch (_e) {
+      setMyTutorProfileChecked(true);
+    }
+  };
+
 
   const fetchBookingsFromSupabase = async (userOverride) => {
     if (!isSupabaseConfigured || !supabase) return;
@@ -1029,6 +953,7 @@ export default function App() {
 
     let isMounted = true;
     fetchBookingsFromSupabase();
+    fetchTutorsFromSupabase();
 
     supabase.auth.getSession().then(({ data }) => {
       if (!isMounted) return;
@@ -1241,30 +1166,11 @@ export default function App() {
 
   const handleAdminAddTutor = (e) => {
     e.preventDefault();
-    const trimmedName = newTutorName.trim();
-    if (!trimmedName) {
-      showToast('講師名を入力してください');
-      return;
-    }
-    const createdTutor = {
-      id: `tutor_${Date.now()}`,
-      name: trimmedName,
-      university: newTutorUniversity.trim() || '熊本県内 指導講師',
-      hourlyRate: Number(newTutorRateJr) || 1500,
-      hourlyRateElementary: Number(newTutorRateElem) || 1200,
-      hourlyRateJuniorHigh: Number(newTutorRateJr) || 1500,
-      hourlyRateHighSchool: Number(newTutorRateHigh) || 1800,
-      verified: newTutorVerified,
-      teachableGrades: ['elementary', 'junior_high', 'high_school'],
-      teachableSubjects: [...SUBJECT_OPTIONS],
-      activeAreas: KUMAMOTO_PREFECTURE_AREAS.map((a) => a.id),
-      availableShifts: buildInitialTutorShifts(),
-    };
-    setTutors((prev) => [...prev, createdTutor]);
-    setSelectedTutorId(createdTutor.id);
-    setNewTutorName('');
-    showToast(`講師「${trimmedName}」を追加しました`);
+    // 実講師のみ表示するため、画面上での仮講師追加はしない。
+    // 講師登録フォーム→管理画面で承認→本人がシフト登録、の流れを使う。
+    showToast('講師は登録フォームで登録し、管理画面で承認してください');
   };
+
 
   const toggleRegisterArea = (targetId) => {
     setSelectedAreaIds((prev) =>
@@ -1427,7 +1333,9 @@ export default function App() {
 
         if (data?.session?.user) {
           setCurrentUser(newUserObj);
-          showToast('新規登録・ログインが完了しました');
+          showToast(normalizedRole === 'tutor'
+            ? '登録が完了しました。講師登録フォームと同じメールアドレスの場合、承認後にシフト登録画面が使えます'
+            : '新規登録・ログインが完了しました');
         } else {
           setAuthNotice(
             '仮登録が完了しました。送信されたメール内のURLをクリックして本登録を完了してください。'
@@ -1474,6 +1382,10 @@ export default function App() {
       await supabase.auth.signOut();
     }
     setCurrentUser(null);
+    setMyTutorProfile(null);
+    setMyTutorProfileChecked(false);
+    setMyTutorShifts({});
+    fetchTutorsFromSupabase();
     setBookings([]);
     setOccupancyBookings([]);
     setShowAdminPanel(false);
@@ -1753,69 +1665,50 @@ export default function App() {
     );
   };
 
-  const handleAddTutorShiftRange = () => {
+  const handleAddTutorShiftRange = async () => {
     if (timeStrToMinutes(tutorShiftEndTime) <= timeStrToMinutes(tutorShiftStartTime)) {
       showToast('終了時刻は開始時刻より後の時刻を選んでください');
       return;
     }
+    if (!myTutorProfile) {
+      showToast('講師登録が確認できません。登録フォームと同じメールアドレスでログインしてください');
+      return;
+    }
+    if (myTutorProfile.status !== 'approved') {
+      showToast('承認後にシフトを登録できます。現在は承認待ちです');
+      return;
+    }
+    const duplicate = (myTutorShifts[tutorShiftEditDate] || []).some(
+      (slot) => slot.start === tutorShiftStartTime && slot.end === tutorShiftEndTime
+    );
+    if (duplicate) { showToast('同じ時間帯がすでに登録されています'); return; }
+    const { data, error } = await supabase.from('tutor_shifts').insert([{
+      tutor_id: myTutorProfile.id,
+      shift_date: tutorShiftEditDate,
+      start_time: tutorShiftStartTime,
+      end_time: tutorShiftEndTime,
+    }]).select().single();
+    if (error) { showToast('シフトの保存に失敗しました。時間をおいて再度お試しください'); return; }
     setMyTutorShifts((prev) => {
-      const currentSlots = prev[tutorShiftEditDate] || [];
-      const duplicate = currentSlots.some(
-        (s) => s.start === tutorShiftStartTime && s.end === tutorShiftEndTime
-      );
-      if (duplicate) {
-        showToast('同じ時間帯がすでに登録されています');
-        return prev;
-      }
-      const nextSlots = [
-        ...currentSlots,
-        {
-          id: `sh_${Date.now()}`,
-          start: tutorShiftStartTime,
-          end: tutorShiftEndTime,
-        },
-      ].sort((a, b) => timeStrToMinutes(a.start) - timeStrToMinutes(b.start));
-
-      const updated = { ...prev, [tutorShiftEditDate]: nextSlots };
-      const normalizedCurrentName = normalizePersonName(currentUser?.fullName);
-      setTutors((tPrev) =>
-        tPrev.map((t, i) => {
-          const isMatch =
-            (currentUser?.id && String(t.id) === String(currentUser.id)) ||
-            (normalizedCurrentName && normalizePersonName(t.name) === normalizedCurrentName) ||
-            (!currentUser?.id && !normalizedCurrentName && i === 0);
-          return isMatch ? { ...t, availableShifts: updated } : t;
-        })
-      );
-      showToast(
-        `${formatDateJapanese(tutorShiftEditDate)} ${tutorShiftStartTime}〜${tutorShiftEndTime} のシフトを追加しました`
-      );
-      return updated;
+      const nextSlots = [...(prev[tutorShiftEditDate] || []),
+        { id: String(data.id), start: tutorShiftStartTime, end: tutorShiftEndTime }]
+        .sort((a, b) => timeStrToMinutes(a.start) - timeStrToMinutes(b.start));
+      return { ...prev, [tutorShiftEditDate]: nextSlots };
     });
+    await fetchTutorsFromSupabase();
+    showToast(`${formatDateJapanese(tutorShiftEditDate)} ${tutorShiftStartTime}〜${tutorShiftEndTime} のシフトを登録しました`);
   };
 
-  const handleRemoveTutorShiftRange = (dateStr, shiftId) => {
+  const handleRemoveTutorShiftRange = async (dateStr, shiftId) => {
+    const { error } = await supabase.from('tutor_shifts').delete().eq('id', shiftId);
+    if (error) { showToast('シフトの削除に失敗しました'); return; }
     setMyTutorShifts((prev) => {
-      const currentSlots = prev[dateStr] || [];
-      const nextSlots = currentSlots.filter((s) => s.id !== shiftId);
+      const nextSlots = (prev[dateStr] || []).filter((slot) => slot.id !== shiftId);
       const updated = { ...prev };
-      if (nextSlots.length > 0) {
-        updated[dateStr] = nextSlots;
-      } else {
-        delete updated[dateStr];
-      }
-      const normalizedCurrentName = normalizePersonName(currentUser?.fullName);
-      setTutors((tPrev) =>
-        tPrev.map((t, i) => {
-          const isMatch =
-            (currentUser?.id && String(t.id) === String(currentUser.id)) ||
-            (normalizedCurrentName && normalizePersonName(t.name) === normalizedCurrentName) ||
-            (!currentUser?.id && !normalizedCurrentName && i === 0);
-          return isMatch ? { ...t, availableShifts: updated } : t;
-        })
-      );
+      if (nextSlots.length > 0) updated[dateStr] = nextSlots; else delete updated[dateStr];
       return updated;
     });
+    await fetchTutorsFromSupabase();
     showToast('シフト時間帯を削除しました');
   };
 
@@ -2978,17 +2871,31 @@ export default function App() {
   const renderTutorDashboard = () => {
     const normalizedCurrentName = normalizePersonName(currentUser?.fullName);
     const activeTutorProfile =
-      tutors.find(
-        (t) =>
-          (currentUser?.id && String(t.id) === String(currentUser.id)) ||
-          (normalizedCurrentName && normalizePersonName(t.name) === normalizedCurrentName)
-      ) || tutors[0];
+      tutors.find((t) => myTutorProfile && String(t.id) === String(myTutorProfile.id)) ||
+      (myTutorProfile ? mapPublicTutor(myTutorProfile, []) : null);
     const monthDays = getMonthDays(calYear, calMonth);
     const activeDateShifts = myTutorShifts[tutorShiftEditDate] || [];
     const assignedBookings = getAssignedBookingsForTutor(bookings, currentUser, activeTutorProfile);
 
     return (
       <div className="space-y-6">
+        {myTutorProfileChecked && !myTutorProfile && (
+          <section className="bg-amber-50 rounded-3xl p-5 border border-amber-200 text-sm text-amber-900 space-y-1">
+            <p className="font-extrabold">講師登録が確認できません</p>
+            <p>講師登録フォームで登録したメールアドレスと同じアドレスでログインしてください。登録がまだの方は、先に講師登録フォームからご登録ください。運営の承認後に、この画面でシフトを登録できるようになります。</p>
+          </section>
+        )}
+        {myTutorProfile && myTutorProfile.status !== 'approved' && (
+          <section className="bg-amber-50 rounded-3xl p-5 border border-amber-200 text-sm text-amber-900 space-y-1">
+            <p className="font-extrabold">現在、承認待ちです</p>
+            <p>運営が承認すると講師一覧に公開され、この画面でシフトを登録できるようになります。承認までお待ちください。</p>
+          </section>
+        )}
+        {myTutorProfile && myTutorProfile.status === 'approved' && (
+          <section className="bg-[#D4E9E2] rounded-3xl p-5 border border-[#00704A]/30 text-sm text-[#1E3932]">
+            <p className="font-extrabold">承認済み・公開中です。下の画面でシフトを登録すると、受講生の予約画面に表示されます。</p>
+          </section>
+        )}
         <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[#D4E9E2] pb-3">
             <div>
@@ -3327,27 +3234,15 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => {
-              setTutors((prev) =>
-                prev.map((t, i) => {
-                  const isMatch =
-                    (currentUser?.id && String(t.id) === String(currentUser.id)) ||
-                    (normalizedCurrentName &&
-                      normalizePersonName(t.name) === normalizedCurrentName) ||
-                    (!currentUser?.id && !normalizedCurrentName && i === 0);
-                  return isMatch
-                    ? {
-                        ...t,
-                        teachableGrades: myTutorGrades,
-                        teachableSubjects: myTutorSubjects,
-                        activeAreas: myTutorAreas,
-                        availableShifts: myTutorShifts,
-                        bio: myTutorBio,
-                      }
-                    : t;
-                })
-              );
-              showToast('シフト・指導可能学年・授業科目・活動エリアの設定を保存しました');
+            onClick={async () => {
+              if (!myTutorProfile) { showToast('講師登録が確認できません'); return; }
+              const { error } = await supabase.rpc('update_my_tutor_conditions', {
+                p_grades: myTutorGrades, p_subjects: myTutorSubjects,
+                p_areas: myTutorAreas, p_bio: myTutorBio,
+              });
+              if (error) { showToast('設定の保存に失敗しました'); return; }
+              await fetchTutorsFromSupabase();
+              showToast('指導可能学年・授業科目・活動エリアの設定を保存しました（シフトは追加・削除の時点で保存されます）');
             }}
             className="px-5 py-2.5 rounded-full bg-[#00704A] text-white font-extrabold text-xs hover:bg-[#1E3932] transition"
           >
