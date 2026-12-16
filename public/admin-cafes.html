@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>提携カフェ承認管理 | カフェスタ (Cafe De Study)</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body class="bg-[#F6F1E7] text-[#2C2A25] min-h-screen">
   <header class="bg-[#23472E] text-white py-5 px-4 shadow">
@@ -73,12 +72,30 @@
   </main>
 
   <script>
-    const SUPABASE_URL = 'https://vwcrflcehefcsxxpaucq.supabase.co';
-    const SUPABASE_ANON_KEY = 'sb_publishable_Zeya_gOBpKz1BLmyDwNhLw_Bk79_ts3';
-    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-
     // パスコードはサーバー側（Netlify Function）で照合する
     const AUTH_SESSION_KEY = 'cafesta_admin_cafes_verified';
+
+    // cafes の読み書きは Netlify Function 経由（anonには開けない）
+    async function adminCafesApi(payload) {
+      const token = sessionStorage.getItem(AUTH_SESSION_KEY) || '';
+      const res = await fetch('/.netlify/functions/admin-cafes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify(payload)
+      });
+      let data = null;
+      try { data = await res.json(); } catch (_) {}
+      if (res.status === 401) { lockDashboard(); throw new Error('認証の有効期限が切れました。再度パスコードを入力してください。'); }
+      if (!res.ok || !data || data.ok !== true) throw new Error((data && data.error) || 'サーバーエラー');
+      return data;
+    }
+
+    function escapeHtml(v) {
+      return String(v == null ? '' : v)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
 
     const authGate = document.getElementById('authGate');
     const adminDashboard = document.getElementById('adminDashboard');
@@ -160,13 +177,10 @@
     });
 
     async function updateCafeStatus(id, nextStatus) {
-      const { error } = await supabaseClient
-        .from('cafes')
-        .update({ status: nextStatus })
-        .eq('id', id);
-
-      if (error) {
-        alert('ステータス更新に失敗しました: ' + error.message);
+      try {
+        await adminCafesApi({ action: 'update', id, status: nextStatus });
+      } catch (e) {
+        alert('ステータス更新に失敗しました: ' + e.message);
         return;
       }
       loadAdminCafes();
@@ -194,29 +208,29 @@
             : 'bg-amber-100 text-amber-800';
 
         const daysText = Array.isArray(row.available_days) && row.available_days.length
-          ? row.available_days.join('・')
+          ? row.available_days.map(escapeHtml).join('・')
           : '未設定';
         const seatsText = row.study_seats != null ? `${row.study_seats}席` : '未設定';
-        const contactParts = [row.email, row.phone].filter(Boolean).join(' ／ ') || '未設定';
+        const contactParts = [row.email, row.phone].filter(Boolean).map(escapeHtml).join(' ／ ') || '未設定';
 
         const el = document.createElement('div');
         el.className = 'bg-white rounded-2xl shadow-sm border border-[#E5DEC9] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4';
         el.innerHTML = `
           <div class="flex items-start gap-3.5 min-w-0">
             ${row.photo_url
-              ? `<img src="${row.photo_url}" alt="${row.store_name || '店舗写真'}" class="w-20 h-16 rounded-xl object-cover border border-[#E5DEC9] shrink-0" />`
+              ? `<img src="${/^https:\/\//.test(row.photo_url || '') ? escapeHtml(row.photo_url) : ''}" alt="${escapeHtml(row.store_name || '店舗写真')}" class="w-20 h-16 rounded-xl object-cover border border-[#E5DEC9] shrink-0" />`
               : `<div class="w-20 h-16 rounded-xl bg-[#EAE2D3] flex items-center justify-center text-xs text-gray-500 shrink-0">写真なし</div>`
             }
             <div class="space-y-1 text-xs sm:text-sm min-w-0">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="font-bold text-[#23472E]">${row.store_name || '店舗名未設定'}</span>
+                <span class="font-bold text-[#23472E]">${escapeHtml(row.store_name || '店舗名未設定')}</span>
                 <span class="text-xs px-2.5 py-0.5 rounded-full font-bold ${badgeClass}">${status}</span>
-                ${row.category ? `<span class="text-xs text-gray-500">(${row.category})</span>` : ''}
+                ${row.category ? `<span class="text-xs text-gray-500">(${escapeHtml(row.category)})</span>` : ''}
               </div>
-              <p class="text-xs"><span class="font-bold">エリア・住所：</span>${row.area || '未設定'} ／ ${row.address || '未設定'}</p>
-              <p class="text-xs"><span class="font-bold">担当者・連絡先：</span>${row.owner_name || '未設定'}（${contactParts}）</p>
-              <p class="text-xs"><span class="font-bold">席数・営業時間：</span>${seatsText} ／ ${row.business_hours || '未設定'}（${daysText}）</p>
-              ${row.order_rule ? `<p class="text-xs text-gray-600"><span class="font-bold">利用ルール：</span>${row.order_rule}</p>` : ''}
+              <p class="text-xs"><span class="font-bold">エリア・住所：</span>${escapeHtml(row.area || '未設定')} ／ ${escapeHtml(row.address || '未設定')}</p>
+              <p class="text-xs"><span class="font-bold">担当者・連絡先：</span>${escapeHtml(row.owner_name || '未設定')}（${contactParts}）</p>
+              <p class="text-xs"><span class="font-bold">席数・営業時間：</span>${seatsText} ／ ${escapeHtml(row.business_hours || '未設定')}（${daysText}）</p>
+              ${row.order_rule ? `<p class="text-xs text-gray-600"><span class="font-bold">利用ルール：</span>${escapeHtml(row.order_rule)}</p>` : ''}
             </div>
           </div>
           <div class="flex items-center gap-2 shrink-0">
@@ -235,17 +249,14 @@
     }
 
     async function loadAdminCafes() {
-      const { data, error } = await supabaseClient
-        .from('cafes')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (error) {
-        adminEmpty.textContent = '読み込みに失敗しました: ' + error.message;
+      try {
+        const data = await adminCafesApi({ action: 'list' });
+        allCafes = data.cafes || [];
+      } catch (e) {
+        adminEmpty.textContent = '読み込みに失敗しました: ' + e.message;
         adminEmpty.classList.remove('hidden');
         return;
       }
-      allCafes = data || [];
       renderCafes();
     }
 
