@@ -93,7 +93,7 @@ export const INITIAL_PARTNER_CAFES = [
     accepting: true,
     availableSeats: 6,
     studyHours: '平日 15:00〜21:30 / 土日 9:00〜20:00',
-    features: ['Wi-Fi・電源完備', '学習専用テーブルあり', '2名席優先案内'],
+    features: ['Wi-Fi・電源完備', '学習専用テーブルあり'],
     avgSpendPerVisit: 1100,
     totalReferrals: 18,
     totalSales: 19800,
@@ -106,7 +106,7 @@ export const INITIAL_PARTNER_CAFES = [
     accepting: true,
     availableSeats: 4,
     studyHours: '毎日 10:00〜21:00',
-    features: ['半個室ブースあり', 'おかわり半額制度', '静かなBGM環境'],
+    features: ['半個室ブースあり', '静かなBGM環境'],
     avgSpendPerVisit: 1300,
     totalReferrals: 24,
     totalSales: 31200,
@@ -126,56 +126,7 @@ export const INITIAL_PARTNER_CAFES = [
   },
 ];
 
-export const INITIAL_COUPONS = [
-  {
-    id: 'cp_1',
-    cafeId: 'pc_kurokami',
-    title: '講師＋受講生の2名利用でドリンク1杯無料！',
-    benefitType: 'ドリンク無料',
-    valueText: '¥500相当 無料',
-    condition: '全時間帯OK・2時間以上の指導予約',
-    limitCount: 30,
-    usedCount: 11,
-    active: true,
-    codePrefix: 'KRK-FREE',
-  },
-  {
-    id: 'cp_2',
-    cafeId: 'pc_kurokami',
-    title: '平日夕方限定！お会計から200円OFF＋電源席確約',
-    benefitType: '金額割引',
-    valueText: '¥200 OFF',
-    condition: '平日 17:00〜21:00限定',
-    limitCount: 20,
-    usedCount: 7,
-    active: true,
-    codePrefix: 'KRK-200',
-  },
-  {
-    id: 'cp_3',
-    cafeId: 'pc_suizenji',
-    title: '勉強応援！焼き菓子（フィナンシェ）2名分サービス',
-    benefitType: 'フード・スイーツ特典',
-    valueText: 'スイーツ2個無料',
-    condition: '初回利用・週末利用OK',
-    limitCount: 25,
-    usedCount: 9,
-    active: true,
-    codePrefix: 'SZJ-SWT',
-  },
-  {
-    id: 'cp_4',
-    cafeId: 'pc_obiyama',
-    title: '2時間利用で「＋30分延長無料」＆ドリンク100円引',
-    benefitType: '延長無料',
-    valueText: '30分延長＋¥100引',
-    condition: '全時間帯OK',
-    limitCount: 40,
-    usedCount: 5,
-    active: true,
-    codePrefix: 'OBY-EXT',
-  },
-];
+export const INITIAL_COUPONS = [];
 
 export const GENERAL_STORE_PRESETS = [
   {
