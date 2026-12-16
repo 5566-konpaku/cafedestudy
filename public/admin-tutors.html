@@ -283,6 +283,15 @@
     }
     let tutors = [];
     let currentFilter = 'pending';
+    // ステータス変更直後のカードは、タブを切り替えるまでその場に残す。
+    // （承認でカードが消えると次の講師が同じ位置に繰り上がり、
+    //   連打・誤タップで別人まで承認してしまう事故が起きたため）
+    let keepVisibleIds = new Set();
+
+    function normStatus(t) {
+      const v = String((t && t.status) || 'pending').trim().toLowerCase();
+      return ['pending', 'approved', 'rejected'].includes(v) ? v : 'pending';
+    }
 
     function showToast(msg) {
       const el = document.getElementById('toast');
@@ -362,6 +371,7 @@
 
     window.setFilter = function(filter, btnEl) {
       currentFilter = filter;
+      keepVisibleIds = new Set();
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       if (btnEl) btnEl.classList.add('active');
       renderAdminList();
@@ -417,7 +427,7 @@
       const listEl = document.getElementById('adminList');
       const filtered = currentFilter === 'all'
         ? tutors
-        : tutors.filter(t => (t.status || 'pending') === currentFilter);
+        : tutors.filter(t => normStatus(t) === currentFilter || keepVisibleIds.has(String(t.id)));
 
       if (filtered.length === 0) {
         listEl.innerHTML = '<div class="empty">該当する講師データはいません。</div>';
@@ -440,7 +450,7 @@
                   ${t.high_school ? `<div class="sub">出身高：${escapeHtml(t.high_school)}</div>` : ''}
                 </div>
               </div>
-              ${statusBadge(t.status || 'pending')}
+              ${statusBadge(normStatus(t))}
             </div>
 
             <div class="detail-box">
@@ -457,25 +467,25 @@
                 type="button"
                 class="btn btn-approve"
                 onclick="updateTutorStatus('${escapeHtml(t.id)}', 'approved')"
-                ${t.status === 'approved' ? 'disabled' : ''}
+                ${normStatus(t) === 'approved' ? 'disabled' : ''}
               >
-                ✓ 承認して公開する
+                ${normStatus(t) === 'approved' ? '現在：公開中' : '承認して公開する'}
               </button>
               <button
                 type="button"
                 class="btn btn-pending"
                 onclick="updateTutorStatus('${escapeHtml(t.id)}', 'pending')"
-                ${t.status === 'pending' ? 'disabled' : ''}
+                ${normStatus(t) === 'pending' ? 'disabled' : ''}
               >
-                承認待ちに戻す
+                ${normStatus(t) === 'pending' ? '現在：承認待ち' : '承認待ちに戻す'}
               </button>
               <button
                 type="button"
                 class="btn btn-reject"
                 onclick="updateTutorStatus('${escapeHtml(t.id)}', 'rejected')"
-                ${t.status === 'rejected' ? 'disabled' : ''}
+                ${normStatus(t) === 'rejected' ? 'disabled' : ''}
               >
-                非公開にする
+                ${normStatus(t) === 'rejected' ? '現在：非公開' : '非公開にする'}
               </button>
             </div>
           </article>
@@ -500,6 +510,15 @@
       loadAllTutors();
     };
     window.updateTutorStatus = async function(tutorId, nextStatus) {
+      const target = tutors.find(item => String(item.id) === String(tutorId));
+      const targetName = target ? (target.full_name || target.name || '名前未設定') : 'この講師';
+      const actionLabel = {
+        approved: '承認して公開',
+        pending: '承認待ちに戻す',
+        rejected: '非公開にする'
+      }[nextStatus] || 'ステータス変更';
+      if (!window.confirm(`「${targetName}」さんを${actionLabel}しますか？`)) return;
+
       const card = document.getElementById(`card-${tutorId}`);
       const buttons = card ? card.querySelectorAll('button') : [];
       buttons.forEach(b => (b.disabled = true));
@@ -510,6 +529,7 @@
         tutors = tutors.map(item =>
           String(item.id) === String(tutorId) ? { ...item, status: nextStatus } : item
         );
+        keepVisibleIds.add(String(tutorId));
         renderAdminList();
 
         const labelMap = {
@@ -521,7 +541,7 @@
       } catch (err) {
         console.error(err);
         alert(`更新エラー：${err.message}`);
-        buttons.forEach(b => (b.disabled = false));
+        renderAdminList();
       }
     };
   </script>
