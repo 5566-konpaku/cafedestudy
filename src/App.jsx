@@ -1083,6 +1083,11 @@ export default function App() {
   useEffect(() => {
     // 地域・チェーン変更時は店舗選択をリセット（自由入力は残す）
     setSelectedChainStoreName('');
+    // チェーンを選んだら店舗一覧までスクロールして見えるようにする
+    if (placeType !== 'partner_cafe') {
+      const el = document.getElementById('chain-store-panel');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
   }, [placeType, searchAreaId]);
 
   useEffect(() => {
@@ -2618,9 +2623,9 @@ export default function App() {
 
 
               {placeType !== 'partner_cafe' && (
-                <div className="mt-3 p-3.5 rounded-2xl bg-[#F8FAFC] border border-[#CBD5E1] space-y-2">
+                <div id="chain-store-panel" className="mt-3 p-3.5 rounded-2xl bg-[#F8FAFC] border border-[#CBD5E1] space-y-2">
                   <label className="block text-xs font-bold">
-                    {searchAreaName}の{VENUE_OPTIONS.find((v) => v.id === placeType)?.label}店舗を選択
+                    {searchAreaName}と近隣の{VENUE_OPTIONS.find((v) => v.id === placeType)?.label}店舗を選択
                   </label>
                   {chainStoresInArea.length > 0 ? (
                     <select
@@ -2630,7 +2635,7 @@ export default function App() {
                         setSelectedChainStoreName(e.target.value);
                         if (store) {
                           setVenueName(store.name);
-                          setVenueArea(`${searchAreaName}・${store.address}`);
+                          setVenueArea(store.address);
                         }
                       }}
                       className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm bg-white font-bold text-[#1E3932]"
@@ -2638,7 +2643,7 @@ export default function App() {
                       <option value="">店舗を選んでください</option>
                       {chainStoresInArea.map((store) => (
                         <option key={store.name} value={store.name}>
-                          {store.name}（{store.address}）
+                          {store.nearby ? '【近隣】' : ''}{store.name}（{store.address}）
                         </option>
                       ))}
                     </select>
