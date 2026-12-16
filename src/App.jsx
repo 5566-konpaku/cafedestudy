@@ -1101,6 +1101,34 @@ export default function App() {
   };
 
 
+
+  // 役割判定: メタデータにroleが無いアカウント（管理画面で作成した講師等）は
+  // claim_tutor_profile で tutors 行の有無を確認して講師判定する。
+  // このRPCは受講生では行を作らず null を返す。
+  const resolveAuthUser = async (authUser) => {
+    const meta = authUser?.user_metadata || {};
+    let roleKey = meta.role ? normalizeRoleKey(meta.role) : null;
+    if (!roleKey && isSupabaseConfigured && supabase) {
+      try {
+        const { data: profile } = await supabase.rpc('claim_tutor_profile');
+        const row = Array.isArray(profile) ? profile[0] : profile;
+        if (row?.id) roleKey = 'tutor';
+      } catch (_e) {}
+    }
+    return {
+      id: authUser.id,
+      email: authUser.email,
+      role: roleKey || 'student',
+      fullName: meta.full_name || authUser.email?.split('@')[0] || 'ゲストユーザー',
+      furigana: meta.furigana || '',
+      areaId: meta.area_id || KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami',
+      areaIds: Array.isArray(meta.area_ids) ? meta.area_ids : undefined,
+      address: meta.address || '',
+      phone: meta.phone || '',
+      website: meta.website || '',
+    };
+  };
+
   const fetchBookingsFromSupabase = async (userOverride) => {
     if (!isSupabaseConfigured || !supabase) return;
     const user = userOverride || currentUser;
@@ -1122,6 +1150,15 @@ export default function App() {
       }
 
       if (!user) return; // 未ログイン時は予約本体を取得しない
+      // RLSで直接selectできない環境向けに、本人分だけ返すRPCを優先する
+      try {
+        const { data: rpcData, error: rpcError } = await supabase.rpc('get_my_bookings');
+        if (!rpcError && Array.isArray(rpcData)) {
+          const mappedRpc = rpcData.map(mapSupabaseBookingRow);
+          setBookings((prev) => mergeFetchedBookings(mappedRpc, prev, user));
+          return;
+        }
+      } catch (_e) {}
       let query = supabase.from('bookings').select('*');
       // 受講生は自分の予約だけ取得する（student_id / student_email）。
       // 講師・カフェは担当分を画面側で絞り込む（getAssignedBookingsForTutor等）。
@@ -1172,54 +1209,30 @@ export default function App() {
     fetchBookingsFromSupabase();
     fetchTutorsFromSupabase();
 
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(async ({ data }) => {
       if (!isMounted) return;
       const user = data?.session?.user;
       if (user) {
-        const meta = user.user_metadata || {};
-        const roleKey = normalizeRoleKey(meta.role);
-        const restoredUser = {
-          id: user.id,
-          email: user.email,
-          role: roleKey,
-          fullName: meta.full_name || user.email?.split('@')[0] || 'ゲストユーザー',
-          furigana: meta.furigana || '',
-          areaId: meta.area_id || KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami',
-          areaIds: Array.isArray(meta.area_ids) ? meta.area_ids : undefined,
-          address: meta.address || '',
-          phone: meta.phone || '',
-          website: meta.website || '',
-        };
+        const restoredUser = await resolveAuthUser(user);
+        if (!isMounted) return;
         setCurrentUser(restoredUser);
-        if (roleKey === 'tutor') {
-          ensureTutorProfileRegistered(restoredUser);
-        }
+        if (restoredUser.role === 'tutor') ensureTutorProfileRegistered(restoredUser);
+        fetchBookingsFromSupabase(restoredUser);
       }
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: listener } = supabase.auth.onAuthStateChange(async (_event, session) => {
       const user = session?.user;
-      if (user) {
-        const meta = user.user_metadata || {};
-        const roleKey = normalizeRoleKey(meta.role);
-        const restoredUser = {
-          id: user.id,
-          email: user.email,
-          role: roleKey,
-          fullName: meta.full_name || user.email?.split('@')[0] || 'ゲストユーザー',
-          furigana: meta.furigana || '',
-          areaId: meta.area_id || KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami',
-          areaIds: Array.isArray(meta.area_ids) ? meta.area_ids : undefined,
-          address: meta.address || '',
-          phone: meta.phone || '',
-          website: meta.website || '',
-        };
-        setCurrentUser(restoredUser);
-        if (roleKey === 'tutor') {
-          ensureTutorProfileRegistered(restoredUser);
-        }
-        fetchBookingsFromSupabase(restoredUser);
+      if (!user) {
+        setCurrentUser(null);
+        setBookings([]);
+        setMyTutorProfile(null);
+        return;
       }
+      const restoredUser = await resolveAuthUser(user);
+      setCurrentUser(restoredUser);
+      if (restoredUser.role === 'tutor') ensureTutorProfileRegistered(restoredUser);
+      fetchBookingsFromSupabase(restoredUser);
     });
 
     return () => {
@@ -1427,22 +1440,9 @@ export default function App() {
           password,
         });
         if (error) throw error;
-        const meta = data.user?.user_metadata || {};
-        const roleKey = normalizeRoleKey(meta.role);
-        const loggedInUser = {
-          id: data.user.id,
-          email: data.user.email,
-          role: roleKey,
-          fullName: meta.full_name || user.email?.split('@')[0] || '登録ユーザー',
-          furigana: meta.furigana || '',
-          areaId: meta.area_id || KUMAMOTO_PREFECTURE_AREAS[0]?.id || 'chuo_kurokami',
-          areaIds: Array.isArray(meta.area_ids) ? meta.area_ids : undefined,
-          address: meta.address || '',
-          phone: meta.phone || '',
-          website: meta.website || '',
-        };
+        const loggedInUser = await resolveAuthUser(data.user);
         setCurrentUser(loggedInUser);
-        if (roleKey === 'tutor') {
+        if (loggedInUser.role === 'tutor') {
           ensureTutorProfileRegistered(loggedInUser);
         }
         await fetchBookingsFromSupabase(loggedInUser);
@@ -1598,9 +1598,9 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    if (isSupabaseConfigured && supabase) {
-      await supabase.auth.signOut();
-    }
+    try {
+      if (isSupabaseConfigured && supabase) await supabase.auth.signOut();
+    } catch (_e) {}
     setCurrentUser(null);
     setMyTutorProfile(null);
     setMyTutorProfileChecked(false);
@@ -1644,7 +1644,7 @@ export default function App() {
     }
 
     setPaymentProcessing(true);
-    let paymentIntentId = `pi_demo_${Date.now()}`;
+    let paymentIntentId = '';
     let initialPaymentStatus = paymentMethod === 'paypay' ? 'paypay_paid' : paymentMethod === 'bank' ? 'bank_pending' : 'authorized';
 
     try {
@@ -1701,7 +1701,7 @@ export default function App() {
     if (placeType === 'partner_cafe') {
       const cafe = partnerCafes.find((c) => c.id === selectedPartnerCafeId) || filteredPartnerCafes[0];
       placeLabel = `★提携カフェ：${cafe?.name || '提携店舗'}`;
-      cafeId = cafe?.id || null;
+      cafeId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(cafe?.id||'')) ? cafe.id : null;
     } else {
       const venue = VENUE_OPTIONS.find((v) => v.id === placeType);
       placeLabel = `${venue?.label || '指定店舗'}：${venueName.trim()}（${venueArea.trim()}）`;
@@ -1771,11 +1771,19 @@ export default function App() {
           payment_status: newBooking.paymentStatus,
           stripe_payment_intent_id: newBooking.stripePaymentIntentId,
       };
-      const { error: insertError } = await supabase.from('bookings').insert([bookingRow]);
-      if (insertError) {
-        // student_id/student_email列が未追加の環境では所有者列なしで再試行する
-        const { student_id: _sid, student_email: _sem, ...legacyRow } = bookingRow;
-        await supabase.from('bookings').insert([legacyRow]);
+      // profiles外部キー・RLSをRPC側で手当てして保存する（sql/bookings-access-fix.sql）
+      let saveError = null;
+      const { error: rpcError } = await supabase.rpc('create_booking', { p_booking: bookingRow });
+      if (rpcError) {
+        // RPC未導入環境向けフォールバック: profiles行を用意して直接insert
+        try { await supabase.from('profiles').upsert([{ id: newBooking.studentId }], { onConflict: 'id' }); } catch (_e) {}
+        const { error: insertError } = await supabase.from('bookings').insert([bookingRow]);
+        saveError = insertError;
+      }
+      if (saveError) {
+        setPaymentProcessing(false);
+        showToast(`予約を保存できませんでした。時間をおいて再度お試しください（${saveError.message || '保存エラー'}）`);
+        return;
       }
     }
 

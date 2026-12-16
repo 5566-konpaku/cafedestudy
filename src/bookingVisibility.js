@@ -23,8 +23,8 @@ export function isSampleBooking(booking) {
   ) {
     return true;
   }
-  const pi = String(booking.stripePaymentIntentId || booking.stripe_payment_intent_id || '');
-  if (pi.startsWith('pi_demo_')) return true;
+  // pi_demo_ は決済未接続時の実予約にも付いていたため、サンプル判定に使わない。
+  // （これが実予約カードが表示されない原因だった）
   return false;
 }
 
