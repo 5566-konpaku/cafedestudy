@@ -855,7 +855,7 @@ export default function App() {
     }
   };
 
-  // 講師ログイン時: 登録フォームの行をログインメールで紐付け（claim）、
+  // 講師ログイン時: tutors行が無ければAuthメタデータから作成し、あれば紐付け（claim）、
   // 承認状態と自分のシフトをDBから読み込む。承認前はシフト登録不可。
   const ensureTutorProfileRegistered = async (userObj) => {
     if (!userObj || normalizeRoleKey(userObj.role) !== 'tutor') return;
@@ -1327,8 +1327,11 @@ export default function App() {
           website: cafeWebsite.trim(),
         };
 
-        if (normalizedRole === 'tutor') {
-          ensureTutorProfileRegistered(newUserObj);
+        if (normalizedRole === 'tutor' && data?.session?.user) {
+          // セッションがある場合のみ tutors 行を作成/紐付けする。
+          // メール確認待ち（セッションなし）の場合は、確認後ログイン時に
+          // claim_tutor_profile が行を作成する。
+          await ensureTutorProfileRegistered(newUserObj);
         }
 
         if (data?.session?.user) {
@@ -2882,7 +2885,7 @@ export default function App() {
         {myTutorProfileChecked && !myTutorProfile && (
           <section className="bg-amber-50 rounded-3xl p-5 border border-amber-200 text-sm text-amber-900 space-y-1">
             <p className="font-extrabold">講師登録が確認できません</p>
-            <p>講師登録フォームで登録したメールアドレスと同じアドレスでログインしてください。登録がまだの方は、先に講師登録フォームからご登録ください。運営の承認後に、この画面でシフトを登録できるようになります。</p>
+            <p>講師情報の作成に失敗しています。一度ログアウトして再度ログインしてください。それでも直らない場合は、公式LINEから運営へお問い合わせください。</p>
           </section>
         )}
         {myTutorProfile && myTutorProfile.status !== 'approved' && (
@@ -3236,11 +3239,11 @@ export default function App() {
             type="button"
             onClick={async () => {
               if (!myTutorProfile) { showToast('講師登録が確認できません'); return; }
-              const { error } = await supabase.rpc('update_my_tutor_conditions', {
+              const { data: saved, error } = await supabase.rpc('update_my_tutor_conditions', {
                 p_grades: myTutorGrades, p_subjects: myTutorSubjects,
                 p_areas: myTutorAreas, p_bio: myTutorBio,
               });
-              if (error) { showToast('設定の保存に失敗しました'); return; }
+              if (error || saved !== true) { showToast('設定の保存に失敗しました。再ログインしてからお試しください'); return; }
               await fetchTutorsFromSupabase();
               showToast('指導可能学年・授業科目・活動エリアの設定を保存しました（シフトは追加・削除の時点で保存されます）');
             }}
