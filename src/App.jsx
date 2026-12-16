@@ -701,6 +701,223 @@ function RecoveryPasswordModal({ supabase, onCompleted }) {
   );
 }
 
+
+// ===== 予約ごとの講師⇔受講生チャット（既読付き） =====
+const BOOKING_CHAT_TEMPLATES = [
+  '到着しました',
+  '少し遅れます',
+  '入口付近にいます',
+  '青色の服を着て行きます',
+  '席に座っています',
+];
+
+// 個人の連絡先交換を防ぐ送信前チェック。問題があれば注意文を返す。
+function validateBookingChatBody(rawBody) {
+  const body = String(rawBody || '').trim();
+  if (!body) return 'メッセージを入力してください。';
+  if (body.length > 500) return 'メッセージは500文字までです。';
+  // 全角英数字・記号を半角に寄せて判定する
+  const normalized = body
+    .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/＠/g, '@')
+    .replace(/[－ー―]/g, '-');
+  if (normalized.includes('@')) {
+    return 'メールアドレスやSNSのIDは送れません。連絡はこのチャットでお願いします。';
+  }
+  // ハイフン・空白を除いて電話番号らしい数字の並び（10桁以上）を検出
+  const digitsOnly = normalized.replace(/[^0-9]/g, '');
+  if (/0\d{9,10}/.test(digitsOnly) || /\d{10,}/.test(digitsOnly)) {
+    return '電話番号は送れません。連絡はこのチャットでお願いします。';
+  }
+  if (/(line|ライン)/i.test(normalized) && /(id|交換|教えて|連絡先|追加|友だち|友達)/i.test(normalized)) {
+    return '個人のLINE交換はできません。連絡はこのチャットでお願いします。';
+  }
+  return '';
+}
+
+function formatChatTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
+}
+
+function BookingChat({ booking, currentUser }) {
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const myId = currentUser?.id || '';
+  const myRole = normalizeRoleKey(currentUser?.role);
+  const isCancelled = booking?.status === 'cancelled';
+
+  const loadMessages = async () => {
+    if (!isSupabaseConfigured || !supabase) {
+      setError('チャットを利用できません。時間をおいて再度お試しください。');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    const { data, error: fetchError } = await supabase
+      .from('booking_messages')
+      .select('id, booking_id, sender_id, sender_role, body, read_at, created_at')
+      .eq('booking_id', String(booking.id))
+      .order('created_at', { ascending: true });
+    if (fetchError) {
+      setLoading(false);
+      setError('メッセージの取得に失敗しました。時間をおいて再度お試しください。');
+      return;
+    }
+    const rows = data || [];
+    setMessages(rows);
+    setLoading(false);
+    // 相手の未読メッセージを表示したので既読にする
+    const hasUnreadFromPartner = rows.some((m) => m.sender_id !== myId && !m.read_at);
+    if (hasUnreadFromPartner && myId) {
+      await supabase
+        .from('booking_messages')
+        .update({ read_at: new Date().toISOString() })
+        .eq('booking_id', String(booking.id))
+        .neq('sender_id', myId)
+        .is('read_at', null);
+    }
+  };
+
+  const toggleOpen = () => {
+    const next = !open;
+    setOpen(next);
+    if (next) loadMessages();
+  };
+
+  const sendMessage = async (rawBody) => {
+    const body = String(rawBody || '').trim();
+    const validationError = validateBookingChatBody(body);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+    if (!isSupabaseConfigured || !supabase || !myId) {
+      setError('チャットを利用できません。ログインし直してお試しください。');
+      return;
+    }
+    setSending(true);
+    setError('');
+    const { data, error: insertError } = await supabase
+      .from('booking_messages')
+      .insert([{
+        booking_id: String(booking.id),
+        sender_id: myId,
+        sender_role: myRole === 'tutor' ? 'tutor' : 'student',
+        body,
+      }])
+      .select('id, booking_id, sender_id, sender_role, body, read_at, created_at')
+      .single();
+    setSending(false);
+    if (insertError) {
+      setError('送信に失敗しました。時間をおいて再度お試しください。');
+      return;
+    }
+    setMessages((prev) => [...prev, data]);
+    setInput('');
+  };
+
+  return (
+    <div className="w-full sm:basis-full">
+      <button
+        type="button"
+        onClick={toggleOpen}
+        className="px-3 py-1.5 rounded-full bg-[#00704A] text-white text-[11px] font-extrabold"
+      >
+        {open ? 'チャットを閉じる' : 'チャット'}
+      </button>
+      {open && (
+        <div className="mt-2.5 rounded-2xl border border-[#D4E9E2] bg-white p-3 space-y-2.5 text-left">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] font-extrabold text-[#1E3932]">
+              待ち合わせチャット（{booking.date} {booking.timeLabel}）
+            </p>
+            <button
+              type="button"
+              onClick={loadMessages}
+              className="px-2.5 py-1 rounded-full border border-[#D4E9E2] text-[11px] font-bold text-[#1E3932]"
+            >
+              更新
+            </button>
+          </div>
+          <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
+            {loading && <p className="text-[11px] text-[#1E3932]/70">読み込み中...</p>}
+            {!loading && messages.length === 0 && (
+              <p className="text-[11px] text-[#1E3932]/70">
+                まだメッセージはありません。待ち合わせの連絡に使えます。
+              </p>
+            )}
+            {messages.map((m) => {
+              const mine = m.sender_id === myId;
+              return (
+                <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+                  <div
+                    className={`max-w-[85%] px-3 py-2 rounded-2xl text-xs whitespace-pre-wrap break-words ${
+                      mine ? 'bg-[#D4E9E2] text-[#1E3932]' : 'bg-[#F1F5F9] text-[#1E3932]'
+                    }`}
+                  >
+                    <p>{m.body}</p>
+                    <p className="mt-0.5 text-[10px] text-[#1E3932]/60 text-right">
+                      {mine && m.read_at ? '既読 ' : ''}
+                      {formatChatTime(m.created_at)}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {error && <p className="text-[11px] font-bold text-rose-700">{error}</p>}
+          {isCancelled ? (
+            <p className="text-[11px] text-[#1E3932]/70">キャンセル済みの予約では送信できません。</p>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-1.5">
+                {BOOKING_CHAT_TEMPLATES.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    disabled={sending}
+                    onClick={() => sendMessage(t)}
+                    className="px-2.5 py-1 rounded-full bg-[#F8FAFC] border border-[#D4E9E2] text-[11px] font-bold text-[#1E3932] disabled:opacity-40"
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-end gap-2">
+                <textarea
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  rows={2}
+                  maxLength={500}
+                  placeholder="メッセージを入力（電話番号・LINE IDなど個人の連絡先は送れません）"
+                  className="flex-1 rounded-2xl border border-[#D4E9E2] px-3 py-2 text-xs outline-none focus:border-[#00704A]"
+                />
+                <button
+                  type="button"
+                  disabled={sending || !input.trim()}
+                  onClick={() => sendMessage(input)}
+                  className="px-4 py-2 rounded-full bg-[#00704A] text-white text-xs font-extrabold disabled:opacity-40"
+                >
+                  {sending ? '送信中...' : '送信'}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const [authMode, setAuthMode] = useState('login');
   const [registerStep, setRegisterStep] = useState('terms');
@@ -2857,7 +3074,7 @@ export default function App() {
                     <p className="text-[#00704A] font-bold">場所：{bk.placeLabel}</p>
                   )}
                 </div>
-                <div className="flex items-center gap-2 self-end sm:self-center">
+                <div className="flex flex-wrap items-center gap-2 self-end sm:self-center w-full sm:w-auto justify-end">
                   <span className="text-xs font-black">
                     ¥{(Number(bk.studentFee) || 4200).toLocaleString()}
                   </span>
@@ -2883,6 +3100,7 @@ export default function App() {
                       ? 'キャンセル'
                       : '承認待ち'}
                   </span>
+                  <BookingChat booking={bk} currentUser={currentUser} />
                 </div>
               </div>
             ))}
@@ -3367,6 +3585,7 @@ export default function App() {
                           : 'キャンセル・与信解除済'}
                       </span>
                     )}
+                    <BookingChat booking={bk} currentUser={currentUser} />
                   </div>
                 </div>
               ))}
