@@ -1685,13 +1685,28 @@ export default function App() {
       (slot) => slot.start === tutorShiftStartTime && slot.end === tutorShiftEndTime
     );
     if (duplicate) { showToast('同じ時間帯がすでに登録されています'); return; }
-    const { data, error } = await supabase.from('tutor_shifts').insert([{
-      tutor_id: myTutorProfile.id,
-      shift_date: tutorShiftEditDate,
-      start_time: tutorShiftStartTime,
-      end_time: tutorShiftEndTime,
-    }]).select().single();
-    if (error) { showToast('シフトの保存に失敗しました。時間をおいて再度お試しください'); return; }
+    // 直接insertはRLSポリシー経由で失敗し得るため、本人・承認済みを
+    // サーバー側で確認するRPCを使う（tutor-shifts-rls-rpc-fix.sql）。
+    const { data, error } = await supabase.rpc('add_my_tutor_shift', {
+      p_shift_date: tutorShiftEditDate,
+      p_start_time: tutorShiftStartTime,
+      p_end_time: tutorShiftEndTime,
+    });
+    if (error) {
+      console.error('add_my_tutor_shift failed', error);
+      const msg = String(error.message || '');
+      if (msg.includes('tutor_not_approved')) {
+        showToast('承認後にシフトを登録できます。現在は承認待ちです');
+        // 承認状態が変わっている可能性があるので最新状態を取り直す
+        if (currentUser) ensureTutorProfileRegistered(currentUser);
+      } else if (msg.includes('tutor_profile_not_found')) {
+        showToast('講師登録が確認できません。一度ログアウトして再度ログインしてください');
+      } else {
+        showToast(`シフトの保存に失敗しました（${error.code || msg || '不明なエラー'}）`);
+      }
+      return;
+    }
+    if (data && data.duplicate) { showToast('同じ時間帯がすでに登録されています'); return; }
     setMyTutorShifts((prev) => {
       const nextSlots = [...(prev[tutorShiftEditDate] || []),
         { id: String(data.id), start: tutorShiftStartTime, end: tutorShiftEndTime }]
@@ -1703,8 +1718,14 @@ export default function App() {
   };
 
   const handleRemoveTutorShiftRange = async (dateStr, shiftId) => {
-    const { error } = await supabase.from('tutor_shifts').delete().eq('id', shiftId);
-    if (error) { showToast('シフトの削除に失敗しました'); return; }
+    const { data: deleted, error } = await supabase.rpc('delete_my_tutor_shift', {
+      p_shift_id: shiftId,
+    });
+    if (error || deleted !== true) {
+      console.error('delete_my_tutor_shift failed', error);
+      showToast(`シフトの削除に失敗しました（${(error && (error.code || error.message)) || '対象が見つかりません'}）`);
+      return;
+    }
     setMyTutorShifts((prev) => {
       const nextSlots = (prev[dateStr] || []).filter((slot) => slot.id !== shiftId);
       const updated = { ...prev };
