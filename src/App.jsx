@@ -13,6 +13,7 @@ import {
   INITIAL_TUTORS,
   INITIAL_BOOKINGS,
 } from './demoData';
+import { CHAIN_STORES, areaKeyFromSearchArea, filterChainStores } from './chainStores';
 
 const WEEKDAYS_JP = ['日', '月', '火', '水', '木', '金', '土'];
 const PARTNER_PAYOUT_PER_BOOKING = 0;
@@ -833,6 +834,7 @@ export default function App() {
   const [venueArea, setVenueArea] = useState('');
   const [venueSecondChoice, setVenueSecondChoice] = useState('');
   const [venueRuleAgreed, setVenueRuleAgreed] = useState(false);
+  const [selectedChainStoreName, setSelectedChainStoreName] = useState('');
   const [requestNote, setRequestNote] = useState('');
 
   const initialDateObj = useMemo(() => new Date(), []);
@@ -1071,6 +1073,17 @@ export default function App() {
   const filteredPartnerCafes = useMemo(() => {
     return areaMatchedCafes.length > 0 ? areaMatchedCafes : partnerCafes;
   }, [areaMatchedCafes, partnerCafes]);
+
+  // 地域×チェーン店舗絞り込み
+  const searchAreaName = KUMAMOTO_PREFECTURE_AREAS.find((a) => a.id === searchAreaId)?.name || '';
+  const chainStoresInArea = useMemo(
+    () => filterChainStores(placeType, areaKeyFromSearchArea(searchAreaId, searchAreaName)),
+    [placeType, searchAreaId, searchAreaName]
+  );
+  useEffect(() => {
+    // 地域・チェーン変更時は店舗選択をリセット（自由入力は残す）
+    setSelectedChainStoreName('');
+  }, [placeType, searchAreaId]);
 
   useEffect(() => {
     if (
@@ -2606,8 +2619,36 @@ export default function App() {
 
               {placeType !== 'partner_cafe' && (
                 <div className="mt-3 p-3.5 rounded-2xl bg-[#F8FAFC] border border-[#CBD5E1] space-y-2">
-                  <label className="block text-xs font-bold">店舗名 *</label>
-                  <input type="text" value={venueName} onChange={(e) => setVenueName(e.target.value)} placeholder="例：スターバックス ○○店" className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm" required />
+                  <label className="block text-xs font-bold">
+                    {searchAreaName}の{VENUE_OPTIONS.find((v) => v.id === placeType)?.label}店舗を選択
+                  </label>
+                  {chainStoresInArea.length > 0 ? (
+                    <select
+                      value={selectedChainStoreName}
+                      onChange={(e) => {
+                        const store = chainStoresInArea.find((s) => s.name === e.target.value);
+                        setSelectedChainStoreName(e.target.value);
+                        if (store) {
+                          setVenueName(store.name);
+                          setVenueArea(`${searchAreaName}・${store.address}`);
+                        }
+                      }}
+                      className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm bg-white font-bold text-[#1E3932]"
+                    >
+                      <option value="">店舗を選んでください</option>
+                      {chainStoresInArea.map((store) => (
+                        <option key={store.name} value={store.name}>
+                          {store.name}（{store.address}）
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p className="text-[11px] text-amber-800 font-bold">
+                      この地域には登録店舗がありません。店舗名を入力してください。
+                    </p>
+                  )}
+                  <label className="block text-xs font-bold">店舗名 *（一覧にない場合は入力）</label>
+                  <input type="text" value={venueName} onChange={(e) => { setVenueName(e.target.value); setSelectedChainStoreName(''); }} placeholder="例：スターバックス ○○店" className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm" required />
                   <label className="block text-xs font-bold">エリア・最寄り *</label>
                   <input type="text" value={venueArea} onChange={(e) => setVenueArea(e.target.value)} placeholder="例：熊本市中央区・○○駅近く" className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm" required />
                 </div>
