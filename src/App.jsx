@@ -1772,14 +1772,7 @@ export default function App() {
           stripe_payment_intent_id: newBooking.stripePaymentIntentId,
       };
       // profiles外部キー・RLSをRPC側で手当てして保存する（sql/bookings-access-fix.sql）
-      let saveError = null;
-      const { error: rpcError } = await supabase.rpc('create_booking', { p_booking: bookingRow });
-      if (rpcError) {
-        // RPC未導入環境向けフォールバック: profiles行を用意して直接insert
-        try { await supabase.from('profiles').upsert([{ id: newBooking.studentId }], { onConflict: 'id' }); } catch (_e) {}
-        const { error: insertError } = await supabase.from('bookings').insert([bookingRow]);
-        saveError = insertError;
-      }
+      const { error: saveError } = await supabase.rpc('create_booking', { p_booking: bookingRow });
       if (saveError) {
         setPaymentProcessing(false);
         showToast(`予約を保存できませんでした。時間をおいて再度お試しください（${saveError.message || '保存エラー'}）`);
