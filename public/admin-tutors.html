@@ -7,7 +7,6 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@700;800&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
       --green-dark: #1d3d2a;
@@ -269,10 +268,19 @@
   <div id="toast" class="toast"></div>
 
   <script>
-    const SUPABASE_URL = 'https://vwcrflcehefcsxxpaucq.supabase.co';
-    const SUPABASE_ANON_KEY = 'sb_publishable_Zeya_gOBpKz1BLmyDwNhLw_Bk79_ts3';
-
-    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    // 講師データの読み書きは Netlify Function 経由（anonには開けない）
+    async function adminTutorsApi(payload) {
+      const token = sessionStorage.getItem('cafesta_admin_token') || '';
+      const res = await fetch('/.netlify/functions/admin-tutors', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify(payload)
+      });
+      let data = null;
+      try { data = await res.json(); } catch (_) {}
+      if (!res.ok || !data || data.ok !== true) throw new Error((data && data.error) || 'サーバーエラー');
+      return data;
+    }
     let tutors = [];
     let currentFilter = 'pending';
 
@@ -367,7 +375,7 @@
       const start=month+'-01';
       const d=new Date(month+'-01T00:00:00'); d.setMonth(d.getMonth()+1);
       const end=d.toISOString().slice(0,10);
-      const {data,error}=await supabaseClient.from('lesson_sessions').select('tutor_id,student_fee,tutor_payout,status,lesson_date').eq('status','completed').gte('lesson_date',start).lt('lesson_date',end);
+      let data=null,error=null; try{ data=(await adminTutorsApi({action:'sales',month})).sessions; }catch(e){ error=e; }
       const body=document.getElementById('salesBody');
       if(error){body.innerHTML='<tr><td colspan="4">読み込み失敗：'+escapeHtml(error.message)+'</td></tr>';return;}
       const map={};
@@ -376,12 +384,12 @@
       Object.keys(map).forEach(id=>{const t=(tutors||[]).find(x=>x.id===id);const name=t?(t.name||t.full_name||'名前未設定'):'名前未設定';const m=map[id];ts+=m.sales;tp+=m.payout;tc+=m.count;body.innerHTML+='<tr><td style="padding:8px;">'+escapeHtml(name)+'</td><td style="padding:8px;">'+m.count+'件</td><td style="padding:8px;">¥'+m.sales.toLocaleString()+'</td><td style="padding:8px;">¥'+m.payout.toLocaleString()+'</td></tr>';});
       if(!Object.keys(map).length) body.innerHTML='<tr><td colspan="4" style="padding:8px;">選択月の完了指導データはありません。</td></tr>';
       document.getElementById('salesSummary').textContent='合計売上 ¥'+ts.toLocaleString()+' ／ 講師報酬合計 ¥'+tp.toLocaleString()+' ／ '+tc+'件';
-      const sel=document.getElementById('sessionTutor'); sel.innerHTML='<option value="">講師を選択</option>'+(tutors||[]).map(t=>'<option value="'+t.id+'">'+escapeHtml(t.name||t.full_name||'名前未設定')+'</option>').join('');
+      const sel=document.getElementById('sessionTutor'); sel.innerHTML='<option value="">講師を選択</option>'+(tutors||[]).map(t=>'<option value="'+escapeHtml(t.id)+'">'+escapeHtml(t.name||t.full_name||'名前未設定')+'</option>').join('');
     }
     document.addEventListener('change',e=>{if(e.target.id==='salesMonth')loadMonthlySales();});
     document.addEventListener('submit',async e=>{
       if(e.target.id!=='addSessionForm')return; e.preventDefault();
-      const {error}=await supabaseClient.from('lesson_sessions').insert([{tutor_id:document.getElementById('sessionTutor').value,lesson_date:document.getElementById('sessionDate').value,student_fee:Number(document.getElementById('sessionFee').value||0),tutor_payout:Number(document.getElementById('sessionPayout').value||0),status:'completed'}]);
+      let error=null; try{ await adminTutorsApi({action:'addSession',tutorId:document.getElementById('sessionTutor').value,lessonDate:document.getElementById('sessionDate').value,studentFee:Number(document.getElementById('sessionFee').value||0),tutorPayout:Number(document.getElementById('sessionPayout').value||0)}); }catch(e){ error=e; }
       if(error){alert('保存失敗：'+error.message);return;}
       document.getElementById('salesMonth').value=document.getElementById('sessionDate').value.slice(0,7);
       loadMonthlySales();
@@ -389,13 +397,8 @@
     async function loadAllTutors() {
       const listEl = document.getElementById('adminList');
       try {
-        const { data, error } = await supabaseClient
-          .from('tutors')
-          .select('id, name, full_name, email, university, high_school, grades, subjects, areas, avatar_url, bio, status, created_at')
-          .order('created_at', { ascending: false });
-
-        if (error) throw error;
-        tutors = data || [];
+        const data = await adminTutorsApi({ action: 'list' });
+        tutors = data.tutors || [];
         renderAdminList();
         loadMonthlySales();
       } catch (err) {
@@ -423,17 +426,17 @@
 
       listEl.innerHTML = filtered.map((t) => {
         const subjects = Array.isArray(t.subjects) ? t.subjects.join(' / ') : '';
-        const grades = Array.isArray(t.target_grades) ? t.target_grades.join(' / ') : '';
-        const areas = Array.isArray(t.available_areas) ? t.available_areas.join(' / ') : '';
+        const grades = Array.isArray(t.grades) ? t.grades.join(' / ') : '';
+        const areas = Array.isArray(t.areas) ? t.areas.join(' / ') : '';
 
         return `
           <article class="admin-card" id="card-${escapeHtml(t.id)}">
             <div class="top-row">
               <div class="profile-left">
-                <img src="${escapeHtml(t.avatar_url || '')}" alt="${escapeHtml(t.full_name)}" class="avatar" />
+                <img src="${/^https:\/\//.test(t.avatar_url || '') ? escapeHtml(t.avatar_url) : ''}" alt="${escapeHtml(t.full_name || t.name || '')}" class="avatar" />
                 <div>
-                  <div class="name">${escapeHtml(t.full_name)}</div>
-                  <div class="sub">${escapeHtml(t.university)} ${escapeHtml(t.faculty)}（${escapeHtml(t.grade)}）</div>
+                  <div class="name">${escapeHtml(t.full_name || t.name || '名前未設定')}</div>
+                  <div class="sub">${escapeHtml(t.university || '')}${t.name ? `（表示名：${escapeHtml(t.name)}）` : ''}</div>
                   ${t.high_school ? `<div class="sub">出身高：${escapeHtml(t.high_school)}</div>` : ''}
                 </div>
               </div>
@@ -444,6 +447,7 @@
               <p><strong>対象学年：</strong>${escapeHtml(grades || '未設定')}</p>
               <p><strong>指導科目：</strong>${escapeHtml(subjects || '未設定')}</p>
               <p><strong>対応エリア：</strong>${escapeHtml(areas || '未設定')}</p>
+              <p><strong>メール：</strong>${escapeHtml(t.email || '未設定')}</p>
               <p><strong>メッセージ：</strong>${escapeHtml(t.bio || '')}</p>
             </div>
 
@@ -482,13 +486,17 @@
 
     window.uploadTutorAvatar = async function(tutorId, input){
       const file=input.files && input.files[0]; if(!file) return;
-      const ext=(file.name.split('.').pop()||'jpg').toLowerCase();
-      const path=tutorId+'/'+Date.now()+'.'+ext;
-      const {error:upErr}=await supabaseClient.storage.from('tutor-avatars').upload(path,file,{upsert:true});
-      if(upErr){alert('写真アップロード失敗：'+upErr.message);return;}
-      const {data}=supabaseClient.storage.from('tutor-avatars').getPublicUrl(path);
-      const {error}=await supabaseClient.from('tutors').update({avatar_url:data.publicUrl}).eq('id',tutorId);
-      if(error){alert('写真保存失敗：'+error.message);return;}
+      if(file.size > 3*1024*1024){alert('写真は3MB以下にしてください');return;}
+      try{
+        const dataBase64 = await new Promise((resolve,reject)=>{
+          const r=new FileReader();
+          r.onload=()=>resolve(String(r.result).split(',')[1]||'');
+          r.onerror=reject;
+          r.readAsDataURL(file);
+        });
+        await adminTutorsApi({action:'uploadAvatar', id:tutorId, contentType:file.type, dataBase64});
+      }catch(e){alert('写真保存失敗：'+e.message);return;}
+      showToast('写真を更新しました。');
       loadAllTutors();
     };
     window.updateTutorStatus = async function(tutorId, nextStatus) {
@@ -497,12 +505,7 @@
       buttons.forEach(b => (b.disabled = true));
 
       try {
-        const { error } = await supabaseClient
-          .from('tutors')
-          .update({ status: nextStatus })
-          .eq('id', tutorId);
-
-        if (error) throw error;
+        await adminTutorsApi({ action: 'updateStatus', id: tutorId, status: nextStatus });
 
         tutors = tutors.map(item =>
           String(item.id) === String(tutorId) ? { ...item, status: nextStatus } : item

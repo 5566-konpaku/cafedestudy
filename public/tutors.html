@@ -53,6 +53,7 @@
     const GRADES = ['すべて', '小学生', '中学生', '高校生', '浪人生・高卒認定'];
     let selectedGrade = 'すべて';
     let allTutors = [];
+    function escapeHtml(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 
     const gradeFilterChips = document.getElementById('gradeFilterChips');
     const tutorList = document.getElementById('tutorList');
@@ -90,7 +91,7 @@
       emptyMsg.classList.add('hidden');
 
       filtered.forEach((t) => {
-        const displayName = t.name || t.full_name || '講師';
+        const displayName = t.name || '講師';
         const gradesText = Array.isArray(t.grades) && t.grades.length ? t.grades.join(' / ') : '未設定';
         const subjectsText = Array.isArray(t.subjects) && t.subjects.length ? t.subjects.join(' / ') : '未設定';
         const areasText = Array.isArray(t.areas) && t.areas.length ? t.areas.join(' / ') : '未設定';
@@ -100,19 +101,19 @@
         card.innerHTML = `
           <div class="flex items-start gap-3.5">
             ${t.avatar_url
-              ? `<img src="${t.avatar_url}" alt="${displayName}" class="w-16 h-16 rounded-xl object-cover border border-[#E5DEC9] shrink-0" />`
+              ? `<img src="${/^https:\/\//.test(t.avatar_url||'') ? escapeHtml(t.avatar_url) : ''}" alt="${escapeHtml(displayName)}" class="w-16 h-16 rounded-xl object-cover border border-[#E5DEC9] shrink-0" />`
               : `<div class="w-16 h-16 rounded-xl bg-[#EAE2D3] flex items-center justify-center text-xs text-gray-500 shrink-0">写真なし</div>`
             }
             <div class="min-w-0 flex-1">
-              <h2 class="font-bold text-base text-[#23472E] truncate">${displayName}</h2>
-              <p class="text-xs text-gray-600 truncate">${t.university || ''} ${t.high_school ? `（${t.high_school}卒）` : ''}</p>
-              <p class="text-xs font-medium text-[#23472E] mt-1">学年：${gradesText}</p>
+              <h2 class="font-bold text-base text-[#23472E] truncate">${escapeHtml(displayName)}</h2>
+              <p class="text-xs text-gray-600 truncate">${escapeHtml(t.university || '')} ${t.high_school ? `（${escapeHtml(t.high_school)}卒）` : ''}</p>
+              <p class="text-xs font-medium text-[#23472E] mt-1">学年：${escapeHtml(gradesText)}</p>
             </div>
           </div>
           <div class="text-xs space-y-1 border-t border-[#E5DEC9] pt-2.5">
-            <p><span class="font-bold text-gray-700">科目：</span>${subjectsText}</p>
-            <p><span class="font-bold text-gray-700">エリア：</span>${areasText}</p>
-            ${t.bio ? `<p class="text-gray-600 pt-1 whitespace-pre-line">${t.bio}</p>` : ''}
+            <p><span class="font-bold text-gray-700">科目：</span>${escapeHtml(subjectsText)}</p>
+            <p><span class="font-bold text-gray-700">エリア：</span>${escapeHtml(areasText)}</p>
+            ${t.bio ? `<p class="text-gray-600 pt-1 whitespace-pre-line">${escapeHtml(t.bio)}</p>` : ''}
           </div>
           <div class="pt-1 text-right">
             <a href="/" class="inline-block bg-[#23472E] text-white text-xs font-bold px-4 py-2 rounded-xl hover:bg-[#1B3824] transition">
@@ -126,9 +127,8 @@
 
     async function loadTutors() {
       const { data, error } = await supabaseClient
-        .from('tutors')
-        .select('id, name, full_name, university, high_school, grades, subjects, areas, avatar_url, bio, status, created_at')
-        .eq('status', 'approved')
+        .from('public_tutors')
+        .select('id, name, university, high_school, grades, subjects, areas, avatar_url, bio, created_at')
         .order('created_at', { ascending: false });
 
       if (error) {
