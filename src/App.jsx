@@ -11,9 +11,13 @@ import {
   INITIAL_COUPONS,
   GENERAL_STORE_PRESETS,
   INITIAL_TUTORS,
-  INITIAL_BOOKINGS,
 } from './demoData';
 import { CHAIN_STORES, areaKeyFromSearchArea, filterChainStores } from './chainStores';
+import {
+  getOwnStudentBookings,
+  excludeSampleBookings,
+  mergeFetchedBookings,
+} from './bookingVisibility';
 
 const WEEKDAYS_JP = ['日', '月', '火', '水', '木', '金', '土'];
 const PARTNER_PAYOUT_PER_BOOKING = 0;
@@ -350,6 +354,8 @@ function mapSupabaseBookingRow(row) {
   return {
     id: row.id,
     studentName: row.student_name || row.studentName || '受講生',
+    studentId: row.student_id || row.studentId || '',
+    studentEmail: row.student_email || row.studentEmail || '',
     tutorId: row.tutor_id || row.tutorId || '',
     tutorName: row.tutor_name || row.tutorName || '',
     cafeId: row.cafe_id || row.cafeId || null,
@@ -792,19 +798,11 @@ export default function App() {
 
   const [tutors, setTutors] = useState(() => buildDefaultTutorsList());
 
-  const [bookings, setBookings] = useState(() =>
-    INITIAL_BOOKINGS.map((b, idx) => ({
-      ...b,
-      gradeBand: b.gradeBand || (idx % 2 === 0 ? 'high_school' : 'junior_high'),
-      subject: b.subject || (idx % 2 === 0 ? '算数・数学' : '英語'),
-      studentFee: b.studentFee || (idx % 2 === 0 ? 4800 : 4200),
-      tutorPayout: b.tutorPayout || (idx % 2 === 0 ? 3600 : 3000),
-      partnerPayout: 0,
-      paymentMethod: b.paymentMethod || 'card',
-      paymentStatus: b.paymentStatus || (b.status === 'completed' ? 'captured' : 'authorized'),
-      stripePaymentIntentId: b.stripePaymentIntentId || `pi_demo_${idx + 1}`,
-    }))
-  );
+  // 予約は空から開始する。サンプル予約（INITIAL_BOOKINGS）を初期表示しない。
+  // 表示は本人の予約のみ（bookingVisibility.js）。実予約はSupabaseから取得する。
+  const [bookings, setBookings] = useState([]);
+  // 重なり防止用の最小限の占有情報（講師・日時・状態のみ。個人情報なし）
+  const [occupancyBookings, setOccupancyBookings] = useState([]);
 
   const [paymentMethod, setPaymentMethod] = useState('card');
   const [paymentProcessing, setPaymentProcessing] = useState(false);
@@ -962,26 +960,57 @@ export default function App() {
     });
   };
 
-  const fetchBookingsFromSupabase = async () => {
+  const fetchBookingsFromSupabase = async (userOverride) => {
     if (!isSupabaseConfigured || !supabase) return;
+    const user = userOverride || currentUser;
     try {
-      const { data, error } = await supabase
+      // 重なり防止用の占有情報（個人情報を含まない最小列のみ）
+      const { data: occData } = await supabase
         .from('bookings')
-        .select('*')
-        .order('created_at', { ascending: false });
+        .select('tutor_id, lesson_date, time_label, status')
+        .in('status', ['pending', 'confirmed']);
+      if (Array.isArray(occData)) {
+        setOccupancyBookings(
+          occData.map((row) => ({
+            tutorId: row.tutor_id || '',
+            date: row.lesson_date || '',
+            timeLabel: row.time_label || '',
+            status: row.status || '',
+          }))
+        );
+      }
 
-      if (!error && Array.isArray(data) && data.length > 0) {
+      if (!user) return; // 未ログイン時は予約本体を取得しない
+      let query = supabase.from('bookings').select('*');
+      // 受講生は自分の予約だけ取得する（student_id / student_email）。
+      // 講師・カフェは担当分を画面側で絞り込む（getAssignedBookingsForTutor等）。
+      if (user && normalizeRoleKey(user.role) === 'student' && (user.id || user.email)) {
+        const conditions = [];
+        if (user.id) conditions.push(`student_id.eq.${user.id}`);
+        if (user.email) conditions.push(`student_email.eq.${String(user.email).toLowerCase()}`);
+        // 所有者列追加前の旧予約（student_id/emailがNULL）を氏名で救済取得する。
+        // 表示側で所有者判定するため、同姓同名の別人の予約は表示されない。
+        if (user.fullName) conditions.push(`student_name.eq."${String(user.fullName).replace(/"/g, '')}"`);
+        query = query.or(conditions.join(','));
+      }
+      let { data, error } = await query.order('created_at', { ascending: false });
+
+      if (error && user && normalizeRoleKey(user.role) === 'student') {
+        // student_id/student_email列が未追加の環境向けフォールバック。
+        // 全件取得しても表示は本人の予約のみに絞る（getOwnStudentBookings）。
+        const fallback = await supabase
+          .from('bookings')
+          .select('*')
+          .order('created_at', { ascending: false });
+        data = fallback.data;
+        error = fallback.error;
+      }
+
+      if (!error && Array.isArray(data)) {
         const mapped = data.map(mapSupabaseBookingRow);
-        setBookings((prev) => {
-          const mapById = new Map();
-          mapped.forEach((b) => mapById.set(b.id, b));
-          prev.forEach((b) => {
-            if (!mapById.has(b.id)) {
-              mapById.set(b.id, b);
-            }
-          });
-          return Array.from(mapById.values());
-        });
+        // 取得結果で置き換える（サンプルや前ユーザーの予約を残さない）。
+        // ローカル作成直後の自分の予約だけ引き継ぐ。
+        setBookings((prev) => mergeFetchedBookings(mapped, prev, user));
       }
     } catch (_e) {
       // ignore fetch error and keep local state
@@ -1047,7 +1076,7 @@ export default function App() {
         if (roleKey === 'tutor') {
           ensureTutorProfileRegistered(restoredUser);
         }
-        fetchBookingsFromSupabase();
+        fetchBookingsFromSupabase(restoredUser);
       }
     });
 
@@ -1062,7 +1091,7 @@ export default function App() {
       if (normalizeRoleKey(currentUser.role) === 'tutor') {
         ensureTutorProfileRegistered(currentUser);
       }
-      fetchBookingsFromSupabase();
+      fetchBookingsFromSupabase(currentUser);
     }
   }, [currentUser]);
 
@@ -1102,7 +1131,7 @@ export default function App() {
   const matchedTutors = useMemo(() => {
     if (!isAfterBookingCutoff(selectedDate, studentStartTime)) return [];
     return tutors.filter((t) => {
-      if (hasOverlappingBooking(bookings, t.id, selectedDate, studentStartTime, studentEndTime)) return false;
+      if (hasOverlappingBooking([...bookings, ...occupancyBookings], t.id, selectedDate, studentStartTime, studentEndTime)) return false;
       const gradeOk = !t.teachableGrades || t.teachableGrades.includes(selectedGradeBand);
       const subjectOk = !t.teachableSubjects || t.teachableSubjects.includes(selectedSubject);
       const areaOk = !t.activeAreas || t.activeAreas.includes(searchAreaId);
@@ -1111,7 +1140,7 @@ export default function App() {
       const genderOk = tutorGenderPref === 'any' || t.gender === tutorGenderPref;
       return gradeOk && subjectOk && areaOk && shiftOk && genderOk;
     });
-  }, [tutors, bookings, selectedGradeBand, selectedSubject, searchAreaId, selectedDate, studentStartTime, studentEndTime, tutorGenderPref]);
+  }, [tutors, bookings, occupancyBookings, selectedGradeBand, selectedSubject, searchAreaId, selectedDate, studentStartTime, studentEndTime, tutorGenderPref]);
 
   useEffect(() => {
     if (matchedTutors.length > 0) {
@@ -1293,7 +1322,7 @@ export default function App() {
         if (roleKey === 'tutor') {
           ensureTutorProfileRegistered(loggedInUser);
         }
-        await fetchBookingsFromSupabase();
+        await fetchBookingsFromSupabase(loggedInUser);
         showToast('ログインしました');
       } else {
         const demoUser = {
@@ -1445,6 +1474,8 @@ export default function App() {
       await supabase.auth.signOut();
     }
     setCurrentUser(null);
+    setBookings([]);
+    setOccupancyBookings([]);
     setShowAdminPanel(false);
     setAdminUnlocked(false);
     setAdminPinInput('');
@@ -1471,7 +1502,7 @@ export default function App() {
       return;
     }
     const tutor = matchedTutors.find((t) => t.id === selectedTutorId) || matchedTutors[0];
-    if (tutor && hasOverlappingBooking(bookings, tutor.id, selectedDate, studentStartTime, studentEndTime)) {
+    if (tutor && hasOverlappingBooking([...bookings, ...occupancyBookings], tutor.id, selectedDate, studentStartTime, studentEndTime)) {
       showToast('その時間帯はすでに予約が入っています。別の日時・講師をお選びください');
       return;
     }
@@ -1547,6 +1578,8 @@ export default function App() {
     const newBooking = {
       id: `bk_${Date.now()}`,
       studentName: currentUser?.fullName || '受講生',
+      studentId: currentUser?.id || '',
+      studentEmail: String(currentUser?.email || '').toLowerCase(),
       tutorId: tutor.id,
       tutorName: tutor.name,
       gradeBand: selectedGradeBand,
@@ -1575,10 +1608,11 @@ export default function App() {
     };
 
     if (isSupabaseConfigured && supabase) {
-      await supabase.from('bookings').insert([
-        {
+      const bookingRow = {
           id: newBooking.id,
           student_name: newBooking.studentName,
+          student_id: newBooking.studentId || null,
+          student_email: newBooking.studentEmail || null,
           tutor_id: newBooking.tutorId,
           tutor_name: newBooking.tutorName,
           cafe_id: newBooking.cafeId,
@@ -1604,8 +1638,13 @@ export default function App() {
           payment_method: newBooking.paymentMethod,
           payment_status: newBooking.paymentStatus,
           stripe_payment_intent_id: newBooking.stripePaymentIntentId,
-        },
-      ]);
+      };
+      const { error: insertError } = await supabase.from('bookings').insert([bookingRow]);
+      if (insertError) {
+        // student_id/student_email列が未追加の環境では所有者列なしで再試行する
+        const { student_id: _sid, student_email: _sem, ...legacyRow } = bookingRow;
+        await supabase.from('bookings').insert([legacyRow]);
+      }
     }
 
     setBookings((prev) => [newBooking, ...prev]);
@@ -2872,7 +2911,12 @@ export default function App() {
         <section className="bg-white rounded-3xl p-5 sm:p-6 border border-[#D4E9E2] shadow-sm space-y-3">
           <h3 className="text-base font-black text-[#1E3932]">送信済み・確定済みの指導予約</h3>
           <div className="space-y-2.5">
-            {bookings.map((bk) => (
+            {getOwnStudentBookings(bookings, currentUser).length === 0 && (
+              <p className="text-xs text-[#1E3932]/70 p-3.5 rounded-2xl border border-dashed border-[#D4E9E2] bg-[#F8FAFC]">
+                まだ予約はありません。上のフォームから予約すると、ここにあなたの予約だけが表示されます。
+              </p>
+            )}
+            {getOwnStudentBookings(bookings, currentUser).map((bk) => (
               <div
                 key={bk.id}
                 className="p-3.5 rounded-2xl border border-[#D4E9E2] bg-[#F8FAFC] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
@@ -3415,8 +3459,12 @@ export default function App() {
   };
 
   const renderCafeDashboard = () => {
-    const cafeBookings = bookings.filter(
-      (b) => b.placeType === 'partner_cafe' && b.status !== 'cancelled'
+    const cafeBookings = excludeSampleBookings(bookings).filter(
+      (b) =>
+        b.placeType === 'partner_cafe' &&
+        b.status !== 'cancelled' &&
+        b.cafeId &&
+        String(b.cafeId) === String(managedCafeId)
     );
     const redeemedCount = cafeBookings.filter((b) => b.couponRedeemed).length;
     const projectedDrinkSales = cafeBookings.length * avgSpendPerPair;
