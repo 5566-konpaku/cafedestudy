@@ -1283,6 +1283,19 @@ export default function App() {
     }
   }, [filteredPartnerCafes, selectedPartnerCafeId]);
 
+  // 受講生が選べるエリアは、講師が活動エリアとして登録しているエリアだけ
+  const availableSearchAreas = useMemo(() => {
+    const ids = new Set();
+    tutors.forEach((t) => (t.activeAreas || []).forEach((id) => ids.add(id)));
+    return KUMAMOTO_PREFECTURE_AREAS.filter((a) => ids.has(a.id));
+  }, [tutors]);
+
+  useEffect(() => {
+    if (availableSearchAreas.length > 0 && !availableSearchAreas.some((a) => a.id === searchAreaId)) {
+      setSearchAreaId(availableSearchAreas[0].id);
+    }
+  }, [availableSearchAreas, searchAreaId]);
+
   const matchedTutors = useMemo(() => {
     if (!isAfterBookingCutoff(selectedDate, studentStartTime)) return [];
     return tutors.filter((t) => {
@@ -2666,7 +2679,9 @@ export default function App() {
                       onChange={(e) => setSearchAreaId(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs bg-white font-bold text-[#1E3932]"
                     >
-                      {KUMAMOTO_PREFECTURE_AREAS.map((area) => (
+                      {availableSearchAreas.length === 0 ? (
+                        <option value="">現在対応できるエリアがありません</option>
+                      ) : availableSearchAreas.map((area) => (
                         <option key={area.id} value={area.id}>
                           {area.name}
                         </option>
