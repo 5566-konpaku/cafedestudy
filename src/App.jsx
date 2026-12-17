@@ -329,7 +329,7 @@ function resolveTutorHourlyRate(tutor, gradeBandId) {
 
 
 function formatPaymentStatusLabel(bk) {
-  const methodLabel = bk.paymentMethod === 'paypay' ? 'PayPay' : 'カード';
+  const methodLabel = bk.paymentMethod === 'paypay' ? 'PayPay' : bk.paymentMethod === 'bank' ? '銀行振込' : 'カード';
   const statusMap = {
     authorized: `${methodLabel}・仮決済確保中`,
     paypay_paid: 'PayPay・決済完了（預かり中）',
@@ -350,7 +350,7 @@ function mapSupabaseBookingRow(row) {
     tutorName: row.tutor_name || row.tutorName || '',
     cafeId: row.cafe_id || row.cafeId || null,
     gradeBand: row.grade_band || row.grade_level || row.gradeBand || 'junior_high',
-    gradeLabel: row.grade_label || row.gradeLabel || '中学生',
+    gradeLabel: row.grade_label || row.gradeLabel || ({elementary:'小学生',junior_high:'中学生',high_school:'高校生'}[row.grade_level] || '中学生'),
     subject: row.subject || '算数・数学',
     date: row.lesson_date || row.booking_date || row.date || getTodayDateString(),
     timeLabel: row.time_label || row.time_slot || row.timeLabel || '17:00〜19:00',
@@ -1786,6 +1786,8 @@ export default function App() {
     showToast(
       paymentMethod === 'paypay'
         ? 'PayPay決済が完了し、予約が確定しました！'
+        : paymentMethod === 'bank'
+        ? '予約を受け付けました。銀行振込の案内をご確認ください。'
         : 'カード与信枠を確保し、予約が確定しました！'
     );
   };
@@ -3038,6 +3040,8 @@ export default function App() {
                 ? '決済処理中...'
                 : paymentMethod === 'paypay'
                 ? `PayPayで ¥${currentQuote.studentFee.toLocaleString()} を決済して送信`
+                : paymentMethod === 'bank'
+                ? `銀行振込で予約を送信（¥${currentQuote.studentFee.toLocaleString()}）`
                 : `カード与信を確保してリクエストを送信（¥${currentQuote.studentFee.toLocaleString()}）`}
             </button>
           </section>
