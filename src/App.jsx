@@ -101,7 +101,7 @@ const VENUE_OPTIONS = [
   { id: 'food_court', label: 'フードコート', group: 'other' },
 ];
 const VENUE_RULE_AGREEMENT_TEXT = '各店舗とは提携していません（提携カフェを除く）。利用可否は店舗のルールが優先です。講師・生徒とも注文し、生徒側の飲食代は保護者負担です。指導終了後は速やかに退店します。';
-const BOOKING_CUTOFF_MINUTES = 180;
+const BOOKING_CUTOFF_MINUTES = 0;
 function isAfterBookingCutoff(dateStr, startTime, now = new Date()) {
   if (!dateStr || !startTime) return false;
   const start = new Date(`${dateStr}T${startTime}:00`);
@@ -1635,7 +1635,7 @@ export default function App() {
       return;
     }
     if (!isAfterBookingCutoff(selectedDate, studentStartTime)) {
-      showToast('予約は指導開始の3時間前まで受け付けています。別の日時をお選びください');
+      showToast('予約は指導開始時刻まで受け付けています（当日予約可）。別の日時をお選びください');
       return;
     }
     if (placeType !== 'partner_cafe' && (!venueName.trim() || !venueArea.trim())) {
