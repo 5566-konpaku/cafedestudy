@@ -101,12 +101,16 @@ const VENUE_OPTIONS = [
   { id: 'food_court', label: 'フードコート', group: 'other' },
 ];
 const VENUE_RULE_AGREEMENT_TEXT = '各店舗とは提携していません（提携カフェを除く）。利用可否は店舗のルールが優先です。講師・生徒とも注文し、生徒側の飲食代は保護者負担です。指導終了後は速やかに退店します。';
-const BOOKING_CUTOFF_MINUTES = 0;
+// 予約締切：午前開始（12:00開始まで）は前日24:00まで、午後開始は開始3時間前まで
 function isAfterBookingCutoff(dateStr, startTime, now = new Date()) {
   if (!dateStr || !startTime) return false;
   const start = new Date(`${dateStr}T${startTime}:00`);
   if (Number.isNaN(start.getTime())) return false;
-  return start.getTime() - now.getTime() >= BOOKING_CUTOFF_MINUTES * 60 * 1000;
+  const startMinutes = start.getHours() * 60 + start.getMinutes();
+  const deadline = startMinutes <= 12 * 60
+    ? new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0)
+    : new Date(start.getTime() - 3 * 60 * 60 * 1000);
+  return now.getTime() <= deadline.getTime();
 }
 function parseTimeLabelRange(timeLabel) {
   const m = String(timeLabel || '').match(/(\d{1,2}:\d{2})\s*[〜~\-]\s*(\d{1,2}:\d{2})/);
@@ -1635,7 +1639,9 @@ export default function App() {
       return;
     }
     if (!isAfterBookingCutoff(selectedDate, studentStartTime)) {
-      showToast('予約は指導開始時刻まで受け付けています（当日予約可）。別の日時をお選びください');
+      showToast(timeStrToMinutes(studentStartTime) <= 12 * 60
+        ? '午前開始のご予約は前日の24:00までです。午後の時間帯か、別の日をお選びください'
+        : '午後開始のご予約は開始3時間前までです。別の時間帯をお選びください');
       return;
     }
     if (placeType !== 'partner_cafe' && (!venueName.trim() || !venueArea.trim())) {
@@ -2629,6 +2635,7 @@ export default function App() {
                       {studentStartTime}〜{studentEndTime}（{currentQuote.durationHours}時間）
                     </span>
                   </div>
+                  <p className="text-[11px] font-bold text-[#1E3932]/70">予約受付は、午前開始は前日の24:00まで、午後開始は開始3時間前までです。</p>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
                       <label className="block text-[11px] font-bold text-[#1E3932]/80 mb-1">
